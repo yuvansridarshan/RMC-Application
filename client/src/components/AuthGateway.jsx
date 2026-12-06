@@ -250,19 +250,17 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
 
           {/* Quick Actions */}
           <div className="flex items-center space-x-3">
-            {canShowLoginButton && (
-              <button
-                type="button"
-                onClick={() => {
-                  setStudentError('');
-                  setShowStudentLoginModal(true);
-                }}
-                className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-all flex items-center space-x-1.5"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Student Login</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setStudentError('');
+                setShowStudentLoginModal(true);
+              }}
+              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-all flex items-center space-x-1.5"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Student Login</span>
+            </button>
 
             <button
               type="button"
@@ -887,19 +885,17 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
             <div className="space-y-2">
               <span className="text-white font-bold uppercase tracking-wider block">Quick Links</span>
                 <ul className="space-y-1 text-[11px]">
-                {canShowLoginButton && (
-                  <li>
-                    <button
-                      onClick={() => {
-                        setStudentError('');
-                        setShowStudentLoginModal(true);
-                      }}
-                      className="hover:text-white transition-colors"
-                    >
-                      Student Login
-                    </button>
-                  </li>
-                )}
+                <li>
+                  <button
+                    onClick={() => {
+                      setStudentError('');
+                      setShowStudentLoginModal(true);
+                    }}
+                    className="hover:text-white transition-colors"
+                  >
+                    Student Login
+                  </button>
+                </li>
                 <li><button onClick={() => setShowAdminModal(true)} className="hover:text-white transition-colors">Office Scrutiny Cell Login</button></li>
                 <li><span className="text-teal-400">Anti-Ragging 24/7 Helpline: 9443003355</span></li>
               </ul>
