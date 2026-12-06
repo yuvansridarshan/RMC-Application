@@ -985,15 +985,52 @@ app.get('/api/pre-registrations/login-available', (req, res) => {
 // Admin decision: Proceed / Reject / Update Remark
 app.patch('/api/pre-registrations/:id/decision', (req, res) => {
   try {
-    const { id } = req.params;
-    const { status, remark } = req.body;
+    const id = Number(req.params.id);
+    const {
+      status,
+      remark,
+      student_name,
+      father_name,
+      mother_name,
+      father_number,
+      mother_number,
+      biology_mark_12th,
+      neet_mark
+    } = req.body;
 
-    const existing = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(id);
+    const allowedStatuses = ['pending', 'proceed', 'rejected'];
+    let existing = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(id);
+
     if (!existing) {
+      // Fallback for ephemeral serverless instances (e.g. Vercel /tmp) where another container created the row
+      if (student_name && father_number) {
+        const now = new Date().toISOString();
+        const nextStatus = allowedStatuses.includes(status) ? status : 'pending';
+        db.prepare(`
+          INSERT INTO pre_registrations (
+            id, student_name, father_name, mother_name, father_number, mother_number,
+            biology_mark_12th, neet_mark, status, remark, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          String(student_name).trim(),
+          String(father_name || '').trim(),
+          String(mother_name || '').trim(),
+          normalizePhone(father_number),
+          normalizePhone(mother_number),
+          Number(biology_mark_12th || 0),
+          Number(neet_mark || 0),
+          nextStatus,
+          String(remark || ''),
+          now,
+          now
+        );
+        const created = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(id);
+        return res.json({ success: true, registration: created });
+      }
       return res.status(404).json({ success: false, error: 'Student pre-registration record not found.' });
     }
 
-    const allowedStatuses = ['pending', 'proceed', 'rejected'];
     const nextStatus = status !== undefined ? status : existing.status;
     if (!allowedStatuses.includes(nextStatus)) {
       return res.status(400).json({ success: false, error: 'Invalid status value.' });

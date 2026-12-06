@@ -82,15 +82,22 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
     fetchPreRegistrations();
   }, [preRegStatusFilter]);
 
-  const handlePreRegDecision = async (regId, decisionStatus) => {
-    setUpdatingId(regId);
+  const handlePreRegDecision = async (reg, decisionStatus) => {
+    setUpdatingId(reg.id);
     try {
-      const res = await fetch(`/api/pre-registrations/${regId}/decision`, {
+      const res = await fetch(`/api/pre-registrations/${reg.id}/decision`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status: decisionStatus,
-          remark: remarkDrafts[regId] ?? ''
+          remark: remarkDrafts[reg.id] ?? '',
+          student_name: reg.student_name,
+          father_name: reg.father_name,
+          mother_name: reg.mother_name,
+          father_number: reg.father_number,
+          mother_number: reg.mother_number,
+          biology_mark_12th: reg.biology_mark_12th,
+          neet_mark: reg.neet_mark
         })
       });
       const data = await res.json();
@@ -736,7 +743,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                             <button
                               type="button"
                               disabled={updatingId === reg.id}
-                              onClick={() => handlePreRegDecision(reg.id, 'proceed')}
+                              onClick={() => handlePreRegDecision(reg, 'proceed')}
                               className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold inline-flex items-center space-x-1 transition-all shadow-xs"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -745,7 +752,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                             <button
                               type="button"
                               disabled={updatingId === reg.id}
-                              onClick={() => handlePreRegDecision(reg.id, 'rejected')}
+                              onClick={() => handlePreRegDecision(reg, 'rejected')}
                               className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold inline-flex items-center space-x-1 transition-all shadow-xs"
                             >
                               <XCircle className="w-3.5 h-3.5" />
