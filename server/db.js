@@ -211,6 +211,23 @@ CREATE TABLE IF NOT EXISTS anti_ragging_committee (
   email TEXT NOT NULL,
   phone TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pre_registrations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_name TEXT NOT NULL,
+  father_name TEXT NOT NULL,
+  mother_name TEXT NOT NULL,
+  father_number TEXT NOT NULL,
+  mother_number TEXT NOT NULL,
+  biology_mark_12th REAL NOT NULL,
+  neet_mark REAL NOT NULL,
+  status TEXT DEFAULT 'pending',
+  remark TEXT DEFAULT '',
+  application_id INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (application_id) REFERENCES applications (id) ON DELETE SET NULL
+);
 `);
 
 // Populate Anti-Ragging Committee from the official form if not already populated

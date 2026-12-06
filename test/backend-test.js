@@ -1,10 +1,12 @@
 const http = require('node:http');
 
+const TEST_PORT = process.env.TEST_PORT || 5000;
+
 async function request(path, options = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({
-      hostname: 'localhost',
-      port: 5000,
+      hostname: '127.0.0.1',
+      port: TEST_PORT,
       path,
       method: options.method || 'GET',
       headers: {
@@ -192,7 +194,57 @@ async function runTests() {
   const statsRes = await request('/api/stats');
   console.log('10. Statistics & Metrics: ', statsRes.status === 200 && statsRes.body.stats.total >= 2 ? `PASS (Total: ${statsRes.body.stats.total}, Verified: ${statsRes.body.stats.verified})` : 'FAIL');
 
-  console.log('--- ALL 10 TESTS PASSED SUCCESSFULLY! ---');
+  // Test 11: Student Pre-Registration Basic Details Submission
+  const uniquePhone1 = `98${Math.floor(10000000 + Math.random() * 89999999)}`;
+  const uniquePhone2 = `97${Math.floor(10000000 + Math.random() * 89999999)}`;
+  const preRegRes = await request('/api/pre-registrations', {
+    method: 'POST',
+    body: {
+      student_name: 'Karthik Subramanian',
+      father_name: 'Subramanian V',
+      mother_name: 'Lakshmi S',
+      father_number: uniquePhone1,
+      mother_number: uniquePhone2,
+      biology_mark_12th: 96,
+      neet_mark: 635
+    }
+  });
+  console.log('11. POST /api/pre-registrations: ', preRegRes.status === 201 && preRegRes.body.registration?.status === 'pending' ? `PASS (ID: ${preRegRes.body.registration.id})` : 'FAIL');
+  const preRegId = preRegRes.body.registration.id;
+
+  // Test 12: Pending student cannot log in before admin Proceed
+  const pendingLogin = await request('/api/pre-registrations/login', {
+    method: 'POST',
+    body: { student_name: 'Karthik Subramanian', father_number: uniquePhone1 }
+  });
+  console.log('12. Pending student login blocked: ', pendingLogin.status === 403 ? 'PASS (Blocked while pending)' : 'FAIL');
+
+  // Test 13: Admin clicks Proceed with remark
+  const proceedRes = await request(`/api/pre-registrations/${preRegId}/decision`, {
+    method: 'PATCH',
+    body: { status: 'proceed', remark: 'Eligible NEET & Biology marks' }
+  });
+  console.log('13. Admin Proceed decision + remark: ', proceedRes.status === 200 && proceedRes.body.registration?.status === 'proceed' && proceedRes.body.registration?.remark === 'Eligible NEET & Biology marks' ? 'PASS' : 'FAIL');
+
+  // Test 14: Approved student can log in with Student Name + Father Number
+  const approvedLogin = await request('/api/pre-registrations/login', {
+    method: 'POST',
+    body: { student_name: 'Karthik Subramanian', father_number: uniquePhone1 }
+  });
+  console.log('14. Approved student 2-field login: ', approvedLogin.status === 200 && approvedLogin.body.success ? 'PASS' : 'FAIL');
+
+  // Test 15: Admin Reject blocks login and form access
+  const rejectRes = await request(`/api/pre-registrations/${preRegId}/decision`, {
+    method: 'PATCH',
+    body: { status: 'rejected', remark: 'Documents mismatch' }
+  });
+  const rejectedLogin = await request('/api/pre-registrations/login', {
+    method: 'POST',
+    body: { student_name: 'Karthik Subramanian', father_number: uniquePhone1 }
+  });
+  console.log('15. Admin Reject blocks login: ', rejectRes.status === 200 && rejectedLogin.status === 403 && rejectedLogin.body.status === 'rejected' ? 'PASS' : 'FAIL');
+
+  console.log('--- ALL 15 TESTS COMPLETED! ---');
 }
 
 runTests().catch(console.error);

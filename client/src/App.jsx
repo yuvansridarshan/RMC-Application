@@ -538,17 +538,48 @@ export default function App() {
     showNotification(`Welcome back! Application ${app.application_no} loaded.`, 'success');
   };
 
-  // Start New Application (Fresh Candidate)
-  const handleStartNewApplication = () => {
-    setFormData(initialFormData);
+  // Student Login via Pre-Registration Approval (Student Name + Father's Number)
+  const handleStudentProceedLogin = (registration, existingApp) => {
+    if (!registration || registration.status !== 'proceed') {
+      showNotification('Access denied: Admin approval (Proceed) is required before accessing the application form.', 'error');
+      return;
+    }
+
+    if (existingApp) {
+      handleStudentLogin(existingApp);
+      return;
+    }
+
+    setFormData({
+      ...initialFormData,
+      candidate_name: registration.student_name || '',
+      father_name: registration.father_name || '',
+      mother_name: registration.mother_name || '',
+      father_mobile: registration.father_number || '',
+      mother_mobile: registration.mother_number || '',
+      neet_marks: registration.neet_mark !== undefined && registration.neet_mark !== null ? registration.neet_mark : '',
+      ia_parent_name: registration.father_name || '',
+      ia_parent_mobile: registration.father_number || ''
+    });
     setSubmittedData(null);
     setCurrentStep(0);
     setMaxUnlockedStep(0);
     setCurrentUser({
       type: 'student',
-      name: 'New Candidate'
+      name: registration.student_name || 'Approved Candidate',
+      pre_registration_id: registration.id
     });
     setActiveTab('form');
+    showNotification(`Welcome ${registration.student_name}! You may now complete your 8-step application form.`, 'success');
+  };
+
+  // Start New Application (Fresh Candidate - used from SuccessView)
+  const handleStartNewApplication = () => {
+    setCurrentUser(null);
+    setFormData(initialFormData);
+    setSubmittedData(null);
+    setCurrentStep(0);
+    setMaxUnlockedStep(0);
   };
 
   // Admin Login
@@ -571,13 +602,12 @@ export default function App() {
     showNotification('Logged out successfully. Returning to portal gateway.', 'success');
   };
 
-  // IF NO USER IS LOGGED IN, RENDER THE AUTH GATEWAY (STUDENT LOGIN & ADMIN LOGIN)
+  // IF NO USER IS LOGGED IN, RENDER THE AUTH GATEWAY (BASIC DETAILS, STUDENT LOGIN & ADMIN LOGIN)
   if (!currentUser) {
     return (
       <AuthGateway
-        onStudentLogin={handleStudentLogin}
+        onStudentProceedLogin={handleStudentProceedLogin}
         onAdminLogin={handleAdminLogin}
-        onStartNewApplication={handleStartNewApplication}
         stats={stats}
       />
     );

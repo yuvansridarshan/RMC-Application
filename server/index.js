@@ -854,6 +854,240 @@ app.post('/api/applications/:id/verify', (req, res) => {
   }
 });
 
+// 10. Pre-Registration Workflow Endpoints
+function normalizePhone(val) {
+  return String(val || '').replace(/\D/g, '').slice(-10);
+}
+
+// Submit basic details (Student)
+app.post('/api/pre-registrations', (req, res) => {
+  try {
+    const {
+      student_name,
+      father_name,
+      mother_name,
+      father_number,
+      mother_number,
+      biology_mark_12th,
+      neet_mark
+    } = req.body;
+
+    const errors = [];
+    if (!student_name || !String(student_name).trim()) errors.push('Student Name is required.');
+    if (!father_name || !String(father_name).trim()) errors.push("Father's Name is required.");
+    if (!mother_name || !String(mother_name).trim()) errors.push("Mother's Name is required.");
+
+    const fatherDigits = normalizePhone(father_number);
+    const motherDigits = normalizePhone(mother_number);
+    if (fatherDigits.length !== 10) errors.push("Valid 10-digit Father's Number is required.");
+    if (motherDigits.length !== 10) errors.push("Valid 10-digit Mother's Number is required.");
+
+    const bioMark = Number(biology_mark_12th);
+    if (biology_mark_12th === '' || biology_mark_12th === undefined || biology_mark_12th === null || isNaN(bioMark) || bioMark < 0 || bioMark > 200) {
+      errors.push('12th Biology Mark must be a valid number between 0 and 200.');
+    }
+
+    const neetScore = Number(neet_mark);
+    if (neet_mark === '' || neet_mark === undefined || neet_mark === null || isNaN(neetScore) || neetScore < 0 || neetScore > 720) {
+      errors.push('NEET Mark must be a valid number between 0 and 720.');
+    }
+
+    if (errors.length > 0) {
+      return res.status(400).json({ success: false, errors, error: errors[0] });
+    }
+
+    const now = new Date().toISOString();
+    const stmt = db.prepare(`
+      INSERT INTO pre_registrations (
+        student_name, father_name, mother_name, father_number, mother_number,
+        biology_mark_12th, neet_mark, status, remark, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?)
+    `);
+
+    const info = stmt.run(
+      String(student_name).trim(),
+      String(father_name).trim(),
+      String(mother_name).trim(),
+      fatherDigits,
+      motherDigits,
+      bioMark,
+      neetScore,
+      now,
+      now
+    );
+
+    const registration = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(info.lastInsertRowid);
+    res.status(201).json({ success: true, registration });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// List pre-registrations (Admin)
+app.get('/api/pre-registrations', (req, res) => {
+  try {
+    const { search, status } = req.query;
+    let query = 'SELECT * FROM pre_registrations WHERE 1=1';
+    const params = [];
+
+    if (status) {
+      query += ' AND status = ?';
+      params.push(status);
+    }
+
+    if (search) {
+      const like = `%${search}%`;
+      query += ' AND (student_name LIKE ? OR father_name LIKE ? OR mother_name LIKE ? OR father_number LIKE ? OR mother_number LIKE ?)';
+      params.push(like, like, like, like, like);
+    }
+
+    query += ' ORDER BY id DESC';
+    const registrations = db.prepare(query).all(...params);
+
+    const total = db.prepare('SELECT COUNT(*) as count FROM pre_registrations').get().count;
+    const pending = db.prepare("SELECT COUNT(*) as count FROM pre_registrations WHERE status = 'pending'").get().count;
+    const proceed = db.prepare("SELECT COUNT(*) as count FROM pre_registrations WHERE status = 'proceed'").get().count;
+    const rejected = db.prepare("SELECT COUNT(*) as count FROM pre_registrations WHERE status = 'rejected'").get().count;
+
+    res.json({
+      success: true,
+      registrations,
+      counts: { total, pending, proceed, rejected }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Check whether student login should be visible + optional individual status check
+app.get('/api/pre-registrations/login-available', (req, res) => {
+  try {
+    const proceededCount = db.prepare("SELECT COUNT(*) as count FROM pre_registrations WHERE status = 'proceed'").get().count;
+    let registration = null;
+
+    if (req.query.id) {
+      registration = db.prepare(
+        'SELECT id, student_name, father_name, father_number, status, remark, updated_at FROM pre_registrations WHERE id = ?'
+      ).get(req.query.id) || null;
+    }
+
+    res.json({
+      success: true,
+      loginAvailable: proceededCount > 0,
+      proceededCount,
+      registration
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin decision: Proceed / Reject / Update Remark
+app.patch('/api/pre-registrations/:id/decision', (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, remark } = req.body;
+
+    const existing = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(id);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Student pre-registration record not found.' });
+    }
+
+    const allowedStatuses = ['pending', 'proceed', 'rejected'];
+    const nextStatus = status !== undefined ? status : existing.status;
+    if (!allowedStatuses.includes(nextStatus)) {
+      return res.status(400).json({ success: false, error: 'Invalid status value.' });
+    }
+
+    const nextRemark = remark !== undefined ? String(remark) : existing.remark;
+    const now = new Date().toISOString();
+
+    db.prepare(`
+      UPDATE pre_registrations
+      SET status = ?, remark = ?, updated_at = ?
+      WHERE id = ?
+    `).run(nextStatus, nextRemark, now, id);
+
+    const updated = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(id);
+    res.json({ success: true, registration: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Student Login (2 fields: Student Name + Father's Number)
+app.post('/api/pre-registrations/login', (req, res) => {
+  try {
+    const { student_name, father_number } = req.body;
+    const cleanName = String(student_name || '').trim().toLowerCase();
+    const cleanFatherPhone = normalizePhone(father_number);
+
+    if (!cleanName || cleanFatherPhone.length !== 10) {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter both Student Name and valid 10-digit Father's Number."
+      });
+    }
+
+    const rows = db.prepare(`
+      SELECT * FROM pre_registrations
+      WHERE LOWER(TRIM(student_name)) = ?
+      ORDER BY id DESC
+    `).all(cleanName);
+
+    const reg = rows.find(r => normalizePhone(r.father_number) === cleanFatherPhone);
+    if (!reg) {
+      return res.status(404).json({
+        success: false,
+        error: "No matching student record found. Please verify Student Name and Father's Number."
+      });
+    }
+
+    if (reg.status === 'rejected') {
+      return res.status(403).json({
+        success: false,
+        status: 'rejected',
+        remark: reg.remark || '',
+        error: reg.remark
+          ? `Your application has been rejected by the administration. Remark: ${reg.remark}`
+          : 'Your application has been rejected by the administration. The application form cannot be accessed.'
+      });
+    }
+
+    if (reg.status !== 'proceed') {
+      return res.status(403).json({
+        success: false,
+        status: reg.status,
+        error: 'Your basic details are still pending admin review. Login will be enabled once the admin clicks Proceed.'
+      });
+    }
+
+    // Check if student already started an 8-step application
+    let existingApp = null;
+    const appCandidates = db.prepare(`
+      SELECT * FROM applications
+      WHERE LOWER(TRIM(candidate_name)) = ?
+      ORDER BY id DESC
+    `).all(cleanName);
+
+    const matchedApp = appCandidates.find(a => normalizePhone(a.father_mobile) === cleanFatherPhone);
+    if (matchedApp) {
+      const marks = db.prepare('SELECT * FROM qualifying_exam_marks WHERE application_id = ?').all(matchedApp.id);
+      const ia_subjects = db.prepare('SELECT * FROM ia_assessment_subjects WHERE application_id = ?').all(matchedApp.id);
+      const documents = db.prepare('SELECT * FROM application_documents WHERE application_id = ?').all(matchedApp.id);
+      existingApp = { ...matchedApp, marks, ia_subjects, documents };
+    }
+
+    res.json({
+      success: true,
+      registration: reg,
+      application: existingApp
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Serve client production build if available
 const clientDistPath = path.join(__dirname, '../client/dist');
 if (fs.existsSync(clientDistPath)) {

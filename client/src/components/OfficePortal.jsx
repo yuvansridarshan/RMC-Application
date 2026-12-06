@@ -5,6 +5,19 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
 export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
+  const [portalTab, setPortalTab] = useState('pre_registrations'); // 'pre_registrations' | 'applications'
+
+  // Pre-registration state
+  const [preRegs, setPreRegs] = useState([]);
+  const [preRegCounts, setPreRegCounts] = useState({ total: 0, pending: 0, proceed: 0, rejected: 0 });
+  const [preRegLoading, setPreRegLoading] = useState(true);
+  const [preRegSearch, setPreRegSearch] = useState('');
+  const [preRegStatusFilter, setPreRegStatusFilter] = useState('');
+  const [remarkDrafts, setRemarkDrafts] = useState({});
+  const [updatingId, setUpdatingId] = useState(null);
+  const [showPreRegExportMenu, setShowPreRegExportMenu] = useState(false);
+  const preRegExportMenuRef = useRef(null);
+
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -32,10 +45,131 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
       if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
         setShowExportMenu(false);
       }
+      if (preRegExportMenuRef.current && !preRegExportMenuRef.current.contains(event.target)) {
+        setShowPreRegExportMenu(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  const fetchPreRegistrations = async () => {
+    setPreRegLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (preRegSearch) params.append('search', preRegSearch);
+      if (preRegStatusFilter) params.append('status', preRegStatusFilter);
+
+      const res = await fetch(`/api/pre-registrations?${params.toString()}`);
+      const data = await res.json();
+      if (data.success) {
+        setPreRegs(data.registrations);
+        setPreRegCounts(data.counts);
+        const drafts = {};
+        data.registrations.forEach((r) => {
+          drafts[r.id] = r.remark || '';
+        });
+        setRemarkDrafts(drafts);
+      }
+    } catch (err) {
+      console.error('Error fetching pre-registrations:', err);
+    } finally {
+      setPreRegLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPreRegistrations();
+  }, [preRegStatusFilter]);
+
+  const handlePreRegDecision = async (regId, decisionStatus) => {
+    setUpdatingId(regId);
+    try {
+      const res = await fetch(`/api/pre-registrations/${regId}/decision`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: decisionStatus,
+          remark: remarkDrafts[regId] ?? ''
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchPreRegistrations();
+      } else {
+        alert(data.error || 'Failed to update status');
+      }
+    } catch (err) {
+      alert('Network error updating student decision');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleExportPreRegsCSV = () => {
+    if (preRegs.length === 0) return;
+    const headers = [
+      'ID',
+      'Student Name',
+      "Father's Name",
+      "Mother's Name",
+      "Father's Number",
+      "Mother's Number",
+      '12th Biology Mark',
+      'NEET Mark',
+      'Status',
+      'Remark',
+      'Submitted At'
+    ];
+    const rows = preRegs.map((r) => [
+      r.id,
+      `"${(r.student_name || '').replace(/"/g, '""')}"`,
+      `"${(r.father_name || '').replace(/"/g, '""')}"`,
+      `"${(r.mother_name || '').replace(/"/g, '""')}"`,
+      `"${r.father_number || ''}"`,
+      `"${r.mother_number || ''}"`,
+      r.biology_mark_12th ?? '',
+      r.neet_mark ?? '',
+      `"${(r.status || 'pending').toUpperCase()}"`,
+      `"${(remarkDrafts[r.id] ?? r.remark ?? '').replace(/"/g, '""')}"`,
+      `"${r.created_at || ''}"`
+    ]);
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `RMC_Basic_Registrations_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setShowPreRegExportMenu(false);
+  };
+
+  const handleExportPreRegsXLSX = () => {
+    if (preRegs.length === 0) return;
+    const data = preRegs.map((r) => ({
+      'ID': r.id,
+      'Student Name': (r.student_name || '').toUpperCase(),
+      "Father's Name": r.father_name || '',
+      "Mother's Name": r.mother_name || '',
+      "Father's Number": r.father_number || '',
+      "Mother's Number": r.mother_number || '',
+      '12th Biology Mark': r.biology_mark_12th ?? '',
+      'NEET Mark': r.neet_mark ?? '',
+      'Status': (r.status || 'pending').toUpperCase(),
+      'Remark': remarkDrafts[r.id] ?? r.remark ?? '',
+      'Submitted At': r.created_at ? new Date(r.created_at).toLocaleString() : ''
+    }));
+    const worksheet = XLSX.utils.json_to_sheet(data);
+    const colWidths = Object.keys(data[0]).map((key) => ({
+      wch: Math.max(key.length, ...data.map((row) => String(row[key] || '').length)) + 3
+    }));
+    worksheet['!cols'] = colWidths;
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Basic Registrations');
+    XLSX.writeFile(workbook, `RMC_Basic_Registrations_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    setShowPreRegExportMenu(false);
+  };
 
   const fetchApplications = async () => {
     setLoading(true);
@@ -374,6 +508,263 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
         </div>
       </div>
 
+      {/* Portal Tab Switcher */}
+      <div className="flex flex-wrap gap-2 bg-white p-2 rounded-xl border border-slate-200 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setPortalTab('pre_registrations')}
+          className={`px-4 py-2.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-2 ${
+            portalTab === 'pre_registrations'
+              ? 'bg-[#0f294a] text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <UserCheck className="w-4 h-4" />
+          <span>1. Basic Details Scrutiny (Proceed / Reject)</span>
+          {preRegCounts.pending > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">
+              {preRegCounts.pending} Pending
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPortalTab('applications')}
+          className={`px-4 py-2.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-2 ${
+            portalTab === 'applications'
+              ? 'bg-[#0f294a] text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          <span>2. Full 8-Step Applications Registry ({stats?.total ?? applications.length})</span>
+        </button>
+      </div>
+
+      {portalTab === 'pre_registrations' && (
+        <div className="space-y-5">
+          {/* Pre-Reg Header & Export */}
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div>
+              <h3 className="text-base font-black text-[#0f294a] uppercase tracking-tight">
+                Student Basic Details &amp; Eligibility Scrutiny
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Review initial student entries, add remarks, and click <strong>Proceed</strong> (enables Student Login for the 8-step form) or <strong>Reject</strong> (blocks application form).
+              </p>
+            </div>
+
+            <div className="flex items-center space-x-2 shrink-0">
+              <div className="relative" ref={preRegExportMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowPreRegExportMenu(!showPreRegExportMenu)}
+                  className="px-3.5 py-2 bg-[#0f294a] hover:bg-[#163a66] text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 transition-all shadow-xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Excel / CSV</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showPreRegExportMenu ? 'rotate-180' : ''}`} />
+                </button>
+
+                {showPreRegExportMenu && (
+                  <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 text-slate-800">
+                    <button
+                      type="button"
+                      onClick={handleExportPreRegsXLSX}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 flex items-center space-x-2.5 text-xs font-bold text-slate-800"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                      <span>Export Excel (.xlsx)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportPreRegsCSV}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50 flex items-center space-x-2.5 text-xs font-bold text-slate-800 border-t border-slate-100"
+                    >
+                      <Download className="w-4 h-4 text-blue-600" />
+                      <span>Export CSV (.csv)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={fetchPreRegistrations}
+                className="px-3.5 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 transition-all"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${preRegLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Pre-Reg Metric Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Entries</span>
+              <span className="text-2xl font-black text-[#0f294a] mt-0.5 block">{preRegCounts.total}</span>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-amber-200 shadow-xs bg-amber-50/30">
+              <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">Pending Review</span>
+              <span className="text-2xl font-black text-amber-900 mt-0.5 block">{preRegCounts.pending}</span>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-xs bg-emerald-50/30">
+              <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Proceeded (Login Enabled)</span>
+              <span className="text-2xl font-black text-emerald-900 mt-0.5 block">{preRegCounts.proceed}</span>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-xs bg-rose-50/30">
+              <span className="text-[10px] font-bold text-rose-700 uppercase tracking-wider block">Rejected</span>
+              <span className="text-2xl font-black text-rose-900 mt-0.5 block">{preRegCounts.rejected}</span>
+            </div>
+          </div>
+
+          {/* Search & Filter */}
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row gap-3 justify-between items-center">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                fetchPreRegistrations();
+              }}
+              className="flex-1 w-full md:w-auto relative"
+            >
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={preRegSearch}
+                onChange={(e) => setPreRegSearch(e.target.value)}
+                placeholder="Search by student name, father's name, mother's name, or mobile..."
+                className="w-full pl-9 pr-24 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0f294a] outline-none"
+              />
+              <button
+                type="submit"
+                className="absolute right-1 top-1 px-3 py-1 bg-[#0f294a] text-white text-[11px] font-bold rounded-md hover:bg-[#163a66]"
+              >
+                Search
+              </button>
+            </form>
+
+            <select
+              value={preRegStatusFilter}
+              onChange={(e) => setPreRegStatusFilter(e.target.value)}
+              className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white outline-none font-medium text-slate-700"
+            >
+              <option value="">All Statuses</option>
+              <option value="pending">Pending</option>
+              <option value="proceed">Proceeded</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+
+          {/* Pre-Registrations Table */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            {preRegLoading ? (
+              <div className="p-12 text-center text-xs text-slate-500 font-medium">
+                Loading student basic details...
+              </div>
+            ) : preRegs.length === 0 ? (
+              <div className="p-12 text-center text-slate-500 space-y-2">
+                <FileText className="w-8 h-8 mx-auto text-slate-300" />
+                <p className="text-sm font-semibold text-slate-700">No student basic details submitted yet</p>
+                <p className="text-xs text-slate-400">New entries from the student gateway will appear here.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-700 uppercase text-[10px] font-extrabold border-b border-slate-200 tracking-wider">
+                    <tr>
+                      <th className="px-4 py-3">Student Name</th>
+                      <th className="px-4 py-3">Father's Name &amp; No.</th>
+                      <th className="px-4 py-3">Mother's Name &amp; No.</th>
+                      <th className="px-4 py-3 text-center">12th Bio Mark</th>
+                      <th className="px-4 py-3 text-center">NEET Mark</th>
+                      <th className="px-4 py-3 text-center">Status</th>
+                      <th className="px-4 py-3 min-w-[200px]">Remark</th>
+                      <th className="px-4 py-3 text-right">Action (Proceed / Reject)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {preRegs.map((reg) => (
+                      <tr key={reg.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-3 font-bold text-slate-900 uppercase">
+                          {reg.student_name}
+                          <div className="text-[10px] font-normal text-slate-400 font-mono">
+                            #{reg.id} • {new Date(reg.created_at).toLocaleDateString()}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800">{reg.father_name}</div>
+                          <div className="text-[11px] font-mono text-blue-700">{reg.father_number}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800">{reg.mother_name}</div>
+                          <div className="text-[11px] font-mono text-purple-700">{reg.mother_number}</div>
+                        </td>
+                        <td className="px-4 py-3 text-center font-bold text-slate-800">
+                          {reg.biology_mark_12th}
+                        </td>
+                        <td className="px-4 py-3 text-center font-bold text-teal-800">
+                          {reg.neet_mark} / 720
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                              reg.status === 'proceed'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : reg.status === 'rejected'
+                                ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                            }`}
+                          >
+                            {reg.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <input
+                            type="text"
+                            value={remarkDrafts[reg.id] ?? ''}
+                            onChange={(e) =>
+                              setRemarkDrafts((prev) => ({ ...prev, [reg.id]: e.target.value }))
+                            }
+                            placeholder="Enter admin remark..."
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0f294a] outline-none bg-white"
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center space-x-1.5">
+                            <button
+                              type="button"
+                              disabled={updatingId === reg.id}
+                              onClick={() => handlePreRegDecision(reg.id, 'proceed')}
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold inline-flex items-center space-x-1 transition-all shadow-xs"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Proceed</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updatingId === reg.id}
+                              onClick={() => handlePreRegDecision(reg.id, 'rejected')}
+                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold inline-flex items-center space-x-1 transition-all shadow-xs"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {portalTab === 'applications' && (
+        <>
       {/* Metric Cards */}
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -750,6 +1141,8 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
 
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );
