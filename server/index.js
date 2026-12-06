@@ -967,7 +967,7 @@ app.get('/api/pre-registrations/login-available', (req, res) => {
 
     if (req.query.id) {
       registration = db.prepare(
-        'SELECT id, student_name, father_name, father_number, status, remark, updated_at FROM pre_registrations WHERE id = ?'
+        'SELECT id, student_name, father_name, father_number, status, updated_at FROM pre_registrations WHERE id = ?'
       ).get(req.query.id) || null;
     }
 
@@ -1084,10 +1084,7 @@ app.post('/api/pre-registrations/login', (req, res) => {
       return res.status(403).json({
         success: false,
         status: 'rejected',
-        remark: reg.remark || '',
-        error: reg.remark
-          ? `Your application has been rejected by the administration. Remark: ${reg.remark}`
-          : 'Your application has been rejected by the administration. The application form cannot be accessed.'
+        error: 'Your application has been rejected by the administration. The application form cannot be accessed.'
       });
     }
 
@@ -1115,9 +1112,10 @@ app.post('/api/pre-registrations/login', (req, res) => {
       existingApp = { ...matchedApp, marks, ia_subjects, documents };
     }
 
+    const { remark: _omittedRemark, ...studentSafeRegistration } = reg;
     res.json({
       success: true,
-      registration: reg,
+      registration: studentSafeRegistration,
       application: existingApp
     });
   } catch (err) {

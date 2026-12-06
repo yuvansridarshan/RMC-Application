@@ -360,12 +360,6 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                     Student: <span className="uppercase">{trackedReg.student_name}</span>
                   </p>
 
-                  {trackedReg.remark && (
-                    <p className="text-[11px] bg-white/70 p-2 rounded border border-current/20">
-                      <strong>Admin Remark:</strong> {trackedReg.remark}
-                    </p>
-                  )}
-
                   {trackedReg.status === 'rejected' && (
                     <p className="text-[11px] font-semibold">
                       Your basic registration was rejected by the administration. The 8-step application form cannot be accessed.
