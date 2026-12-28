@@ -3,6 +3,7 @@ import { Search, Filter, Eye, CheckCircle2, XCircle, FileText, Printer, Building
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { withAuthToken } from '../main';
 
 export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
   const [portalTab, setPortalTab] = useState('pre_registrations'); // 'pre_registrations' | 'applications'
@@ -909,7 +910,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                     <td className="px-4 py-3 font-semibold text-slate-900 uppercase">
                       <div className="flex items-center space-x-2">
                         {app.candidate_photo_url ? (
-                          <img src={app.candidate_photo_url} alt="Candidate" className="w-7 h-8 object-cover rounded border border-slate-300" />
+                          <img src={withAuthToken(app.candidate_photo_url)} alt="Candidate" className="w-7 h-8 object-cover rounded border border-slate-300" />
                         ) : null}
                         <div>
                           <div>{app.candidate_name || <span className="text-slate-400 font-normal italic">Untitled Draft</span>}</div>

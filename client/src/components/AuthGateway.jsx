@@ -271,17 +271,23 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
       // Check if logging in as Admin / Dean
       const lowerId = idVal.toLowerCase();
       if (lowerId.includes('admin') || lowerId.includes('dean')) {
-        if (secretVal.length >= 4) {
-          setShowStudentLoginModal(false);
-          const isDean = lowerId.includes('dean');
-          onAdminLogin({
-            role: isDean ? 'Dean' : 'Administrative Officer',
+        const adminRes = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             username: idVal,
-            name: isDean ? 'Dr. K. Vanitha (Dean)' : 'Mr. Rajesh (Administrative Officer)'
-          });
+            password: secretVal,
+            role: lowerId.includes('dean') ? 'Dean' : 'Administrative Officer'
+          })
+        });
+        const adminData = await adminRes.json();
+        if (adminRes.ok && adminData.success && adminData.token) {
+          localStorage.setItem('rmc_auth_token', adminData.token);
+          setShowStudentLoginModal(false);
+          onAdminLogin(adminData.admin);
           return;
         } else {
-          setStudentError('Invalid admin password. Staff default demo PIN: rmc2026');
+          setStudentError(adminData.error || 'Invalid admin credentials. Staff default demo PIN: rmc2026');
           setStudentLoading(false);
           return;
         }
@@ -298,6 +304,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
       });
       const data = await res.json();
       if (data.success && data.registration) {
+        if (data.token) localStorage.setItem('rmc_auth_token', data.token);
         setShowStudentLoginModal(false);
         onStudentProceedLogin(data.registration, data.application);
       } else {
@@ -356,6 +363,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
       });
       const data = await res.json();
       if (data.success && data.registration) {
+        if (data.token) localStorage.setItem('rmc_auth_token', data.token);
         setShowStudentLoginModal(false);
         onStudentProceedLogin(data.registration, data.application);
       } else {
@@ -424,26 +432,33 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
     (loginAvailable && trackedReg?.status !== 'rejected');
 
   // Handle Admin Submit
-  const handleAdminSubmit = (e) => {
+  const handleAdminSubmit = async (e) => {
     e.preventDefault();
     setAdminLoading(true);
     setAdminError('');
 
-    setTimeout(() => {
-      if (
-        (adminUsername.toLowerCase().includes('admin') || adminUsername.toLowerCase().includes('dean')) &&
-        adminPassword.length >= 4
-      ) {
-        onAdminLogin({
-          role: adminRole,
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           username: adminUsername,
-          name: adminRole === 'Dean' ? 'Dr. K. Vanitha (Dean)' : 'Mr. Rajesh (Administrative Officer)'
-        });
+          password: adminPassword,
+          role: adminRole
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.token) {
+        localStorage.setItem('rmc_auth_token', data.token);
+        onAdminLogin(data.admin);
       } else {
-        setAdminError('Invalid credentials. Staff default demo PIN: rmc2026');
+        setAdminError(data.error || 'Invalid credentials. Staff default demo PIN: rmc2026');
       }
+    } catch {
+      setAdminError('Network error authenticating admin.');
+    } finally {
       setAdminLoading(false);
-    }, 350);
+    }
   };
 
   return (

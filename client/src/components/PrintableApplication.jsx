@@ -1,5 +1,6 @@
 import React from 'react';
 import { Printer, ArrowLeft } from 'lucide-react';
+import { withAuthToken } from '../main';
 
 export default function PrintableApplication({ data, onClose }) {
   const marks = data.marks || [
@@ -64,7 +65,7 @@ export default function PrintableApplication({ data, onClose }) {
               {/* Photo Box */}
               <div className="w-36 h-48 border-2 border-dashed border-slate-400 p-1 flex flex-col items-center justify-center text-center overflow-hidden">
                 {data.candidate_photo_url ? (
-                  <img src={data.candidate_photo_url} alt="Candidate Photo" className="w-full h-full object-cover" />
+                  <img src={withAuthToken(data.candidate_photo_url)} alt="Candidate Photo" className="w-full h-full object-cover" />
                 ) : (
                   <span className="text-[11px] text-slate-500">Affix latest passport size photograph</span>
                 )}

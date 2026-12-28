@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, Upload, Image, Phone, Mail, Award, AlertCircle, CheckCircle, FileText, Calendar } from 'lucide-react';
+import { withAuthToken } from '../main';
 
 export default function Step2Candidate({ formData, updateField, errors, onFileUpload }) {
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -86,7 +87,7 @@ export default function Step2Candidate({ formData, updateField, errors, onFileUp
             <div className="w-32 h-40 bg-white border border-slate-300 rounded-lg flex flex-col items-center justify-center overflow-hidden relative shadow-inner mb-3">
               {formData.candidate_photo_url ? (
                 <img
-                  src={formData.candidate_photo_url}
+                  src={withAuthToken(formData.candidate_photo_url)}
                   alt="Candidate Passport Photo"
                   className="w-full h-full object-cover"
                 />

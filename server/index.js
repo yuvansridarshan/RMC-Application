@@ -13,18 +13,183 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const isVercel = process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME;
 const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || (isVercel ? '/tmp/uploads' : './uploads'));
+const AUTH_SECRET = process.env.AUTH_SECRET || crypto.createHash('sha256').update(process.env.ADMIN_PASS || 'rmc2026-internal-secret').digest('hex');
 
 if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
-// Middleware
-app.use(cors());
+// Signed Auth Token Helpers (HMAC-SHA256)
+function signAuthToken(payload, ttlSeconds = 12 * 60 * 60) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${body}`).digest('base64url');
+  return `${header}.${body}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [header, body, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${body}`).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (decoded.exp && decoded.exp < Math.floor(Date.now() / 1000)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function extractAuthToken(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  if (req.query && typeof req.query.token === 'string' && req.query.token) {
+    return req.query.token;
+  }
+  return null;
+}
+
+function requireAuth(req, res, next) {
+  const token = extractAuthToken(req);
+  const user = verifyAuthToken(token);
+  if (!user) {
+    return res.status(401).json({ success: false, error: 'Authentication required. Please log in.' });
+  }
+  req.user = user;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  requireAuth(req, res, () => {
+    if (req.user.type !== 'admin') {
+      return res.status(403).json({ success: false, error: 'Admin privileges required.' });
+    }
+    next();
+  });
+}
+
+function canStudentAccessApplication(user, appRecord) {
+  if (!user || !appRecord) return false;
+  if (user.type === 'admin') return true;
+  if (user.type !== 'student') return false;
+  if (user.applicationId && Number(user.applicationId) === Number(appRecord.id)) return true;
+
+  const userPhone = normalizePhone(user.student_number || user.father_number);
+  const appPhones = [
+    normalizePhone(appRecord.student_mobile),
+    normalizePhone(appRecord.father_mobile),
+    normalizePhone(appRecord.mother_mobile)
+  ].filter(Boolean);
+
+  if (userPhone && appPhones.includes(userPhone)) return true;
+  if (
+    user.student_name &&
+    appRecord.candidate_name &&
+    String(user.student_name).trim().toLowerCase() === String(appRecord.candidate_name).trim().toLowerCase()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+// Restricted CORS Middleware
+const allowedOrigins = new Set(
+  [
+    'http://localhost:5000',
+    'http://127.0.0.1:5000',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'https://rmc-application.vercel.app',
+    ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()).filter(Boolean) : [])
+  ]
+);
+
+app.use(cors({
+  origin(origin, callback) {
+    // Allow same-origin / server-to-server requests with no Origin header, or explicitly allowlisted origins
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  },
+  credentials: true
+}));
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
-// Serve uploaded files statically
-app.use('/uploads', express.static(UPLOAD_DIR));
+// Authenticated file serving for /uploads (no public static exposure)
+app.get('/uploads/:filename', requireAuth, (req, res) => {
+  const safeName = path.basename(req.params.filename || '');
+  if (!safeName || safeName !== req.params.filename) {
+    return res.status(400).json({ success: false, error: 'Invalid filename.' });
+  }
+
+  const filePath = path.join(UPLOAD_DIR, safeName);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ success: false, error: 'File not found.' });
+  }
+
+  if (req.user.type !== 'admin') {
+    const fileUrl = `/uploads/${safeName}`;
+    const doc = db.prepare('SELECT application_id FROM application_documents WHERE file_path = ? LIMIT 1').get(fileUrl);
+    if (doc) {
+      const appRecord = db.prepare('SELECT * FROM applications WHERE id = ?').get(doc.application_id);
+      if (!canStudentAccessApplication(req.user, appRecord)) {
+        return res.status(403).json({ success: false, error: 'Access denied to this document.' });
+      }
+    } else {
+      const linkedApp = db.prepare(`
+        SELECT * FROM applications
+        WHERE candidate_photo_url = ? OR bond1_file_url = ? OR bond2_file_url = ?
+           OR bond3_file_url = ? OR bond4_file_url = ? OR bond5_file_url = ?
+        LIMIT 1
+      `).get(fileUrl, fileUrl, fileUrl, fileUrl, fileUrl, fileUrl);
+      if (linkedApp && !canStudentAccessApplication(req.user, linkedApp)) {
+        return res.status(403).json({ success: false, error: 'Access denied to this document.' });
+      }
+    }
+  }
+
+  return res.sendFile(filePath);
+});
+
+// Admin Login Endpoint
+app.post('/api/admin/login', (req, res) => {
+  const { username, password, role } = req.body || {};
+  const cleanUser = String(username || '').trim();
+  const cleanPass = String(password || '');
+  const expectedPass = process.env.ADMIN_PASS || 'rmc2026';
+
+  if (
+    !cleanUser ||
+    (!cleanUser.toLowerCase().includes('admin') && !cleanUser.toLowerCase().includes('dean')) ||
+    cleanPass !== expectedPass
+  ) {
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid admin credentials.'
+    });
+  }
+
+  const resolvedRole = role || (cleanUser.toLowerCase().includes('dean') ? 'Dean' : 'Administrative Officer');
+  const name = resolvedRole === 'Dean' ? 'Dr. K. Vanitha (Dean)' : 'Mr. Rajesh (Administrative Officer)';
+  const token = signAuthToken({ type: 'admin', role: resolvedRole, username: cleanUser, name });
+
+  res.json({
+    success: true,
+    token,
+    admin: { type: 'admin', role: resolvedRole, username: cleanUser, name }
+  });
+});
 
 // File upload configuration with Multer
 const storage = multer.diskStorage({
@@ -187,8 +352,8 @@ function validateApplication(data, isDraft = false) {
   return errors;
 }
 
-// 1. Single & Multiple Document Upload API
-app.post('/api/upload', upload.single('file'), (req, res) => {
+// 1. Single & Multiple Document Upload API (Authenticated)
+app.post('/api/upload', requireAuth, upload.single('file'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ success: false, error: 'No file uploaded or file type rejected.' });
   }
@@ -256,8 +421,8 @@ app.get('/api/stats', (req, res) => {
   }
 });
 
-// 4. List Applications with Search & Filter
-app.get('/api/applications', (req, res) => {
+// 4. List Applications with Search & Filter (Admin only)
+app.get('/api/applications', requireAdmin, (req, res) => {
   try {
     const { search, status, category, quota } = req.query;
     let query = 'SELECT * FROM applications WHERE 1=1';
@@ -290,18 +455,22 @@ app.get('/api/applications', (req, res) => {
   }
 });
 
-// 5. Lookup Application by Application No, Email, or NEET Roll No (For Draft Resume / Tracking)
-app.get('/api/applications/lookup/:identifier', (req, res) => {
+// 5. Lookup Application by Application No, Email, or NEET Roll No (Authenticated; Aadhaar lookup removed)
+app.get('/api/applications/lookup/:identifier', requireAuth, (req, res) => {
   try {
     const identifier = req.params.identifier.trim();
     const appRecord = db.prepare(`
       SELECT * FROM applications 
-      WHERE application_no = ? OR student_email = ? OR neet_roll_no = ? OR student_aadhar = ?
+      WHERE application_no = ? OR student_email = ? OR neet_roll_no = ?
       ORDER BY id DESC LIMIT 1
-    `).get(identifier, identifier, identifier, identifier);
+    `).get(identifier, identifier, identifier);
 
     if (!appRecord) {
       return res.status(404).json({ success: false, error: 'Application not found with the provided details.' });
+    }
+
+    if (!canStudentAccessApplication(req.user, appRecord)) {
+      return res.status(403).json({ success: false, error: 'You are not authorized to access this application.' });
     }
 
     const marks = db.prepare('SELECT * FROM qualifying_exam_marks WHERE application_id = ?').all(appRecord.id);
@@ -322,12 +491,16 @@ app.get('/api/applications/lookup/:identifier', (req, res) => {
   }
 });
 
-// 6. Get Single Application by ID
-app.get('/api/applications/:id', (req, res) => {
+// 6. Get Single Application by ID (Admin or Owning Student)
+app.get('/api/applications/:id', requireAuth, (req, res) => {
   try {
     const appRecord = db.prepare('SELECT * FROM applications WHERE id = ?').get(req.params.id);
     if (!appRecord) {
       return res.status(404).json({ success: false, error: 'Application not found' });
+    }
+
+    if (!canStudentAccessApplication(req.user, appRecord)) {
+      return res.status(403).json({ success: false, error: 'You are not authorized to access this application.' });
     }
 
     const marks = db.prepare('SELECT * FROM qualifying_exam_marks WHERE application_id = ?').all(appRecord.id);
@@ -797,8 +970,8 @@ app.post('/api/applications', (req, res) => {
   }
 });
 
-// 9. Office Use Verification Endpoint (Admin Officer / Dean)
-app.post('/api/applications/:id/verify', (req, res) => {
+// 9. Office Use Verification Endpoint (Admin Officer / Dean only)
+app.post('/api/applications/:id/verify', requireAdmin, (req, res) => {
   try {
     const { id } = req.params;
     const {
@@ -1249,8 +1422,8 @@ app.post('/api/pre-registrations', (req, res) => {
   }
 });
 
-// List pre-registrations (Admin)
-app.get('/api/pre-registrations', (req, res) => {
+// List pre-registrations (Admin only)
+app.get('/api/pre-registrations', requireAdmin, (req, res) => {
   try {
     const { search, status } = req.query;
     let query = 'SELECT * FROM pre_registrations WHERE 1=1';
@@ -1308,8 +1481,8 @@ app.get('/api/pre-registrations/login-available', (req, res) => {
   }
 });
 
-// Admin decision: Proceed / Reject / Update Remark
-app.patch('/api/pre-registrations/:id/decision', (req, res) => {
+// Admin decision: Proceed / Reject / Update Remark (Admin only)
+app.patch('/api/pre-registrations/:id/decision', requireAdmin, (req, res) => {
   try {
     const id = Number(req.params.id);
     const {
@@ -1506,8 +1679,18 @@ app.post('/api/pre-registrations/login', (req, res) => {
     }
 
     const { remark: _omittedRemark, password_hash: _omittedPw, ...studentSafeRegistration } = reg;
+    const token = signAuthToken({
+      type: 'student',
+      regId: reg.id,
+      student_name: reg.student_name,
+      student_number: reg.student_number || '',
+      father_number: reg.father_number || '',
+      applicationId: existingApp ? existingApp.id : null
+    });
+
     res.json({
       success: true,
+      token,
       registration: studentSafeRegistration,
       application: existingApp
     });

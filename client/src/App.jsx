@@ -600,6 +600,7 @@ export default function App() {
 
   // Logout / Switch Portal
   const handleLogout = () => {
+    localStorage.removeItem('rmc_auth_token');
     setCurrentUser(null);
     setActiveTab('form');
     setCurrentStep(0);
