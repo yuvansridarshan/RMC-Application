@@ -3,6 +3,8 @@ const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
+const nodemailer = require('nodemailer');
 const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
 const db = require('./db');
@@ -854,16 +856,317 @@ app.post('/api/applications/:id/verify', (req, res) => {
   }
 });
 
-// 10. Pre-Registration Workflow Endpoints
+// 10. Pre-Registration, Verification & Auth Endpoints
 function normalizePhone(val) {
   return String(val || '').replace(/\D/g, '').slice(-10);
 }
+
+function normalizeEmail(val) {
+  return String(val || '').trim().toLowerCase();
+}
+
+function hashPassword(password) {
+  if (!password) return '';
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!password || !storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  if (keyBuf.length !== derived.length) return false;
+  return crypto.timingSafeEqual(keyBuf, derived);
+}
+
+function generateOtpCode() {
+  return String(crypto.randomInt(100000, 999999));
+}
+
+async function deliverOtpEmail(toEmail, otpCode, purpose) {
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  if (!smtpUser || !smtpPass) {
+    const err = new Error('Email verification is not configured yet. Please set SMTP_USER and SMTP_PASS in .env.');
+    err.status = 503;
+    throw err;
+  }
+
+  const smtpPort = Number(process.env.SMTP_PORT) || 587;
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: smtpPort,
+    secure: smtpPort === 465,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass
+    }
+  });
+
+  const subjectMap = {
+    verify_email: 'RMC MBBS Admissions – Email Verification OTP',
+    login: 'RMC MBBS Admissions – Student Login OTP',
+    reset_password: 'RMC MBBS Admissions – Password Reset OTP'
+  };
+
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || `"RMC Admissions" <${smtpUser}>`,
+    to: toEmail,
+    subject: subjectMap[purpose] || 'RMC MBBS Admissions – Verification OTP',
+    text: `Your 6-digit verification code for Rajalakshmi Medical College Hospital & Research Institute MBBS Admissions is: ${otpCode}. This code is valid for 10 minutes.`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+        <div style="background: #0F4475; color: #ffffff; padding: 18px 24px;">
+          <h2 style="margin: 0; font-size: 16px;">Rajalakshmi Medical College Hospital &amp; Research Institute</h2>
+          <p style="margin: 4px 0 0; font-size: 12px; color: #ffd2b9;">MBBS Admissions 2026–27</p>
+        </div>
+        <div style="padding: 24px; color: #1c2733;">
+          <p style="font-size: 14px; margin-top: 0;">Your 6-digit verification code is:</p>
+          <div style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #0F4475; background: #f3f7fc; padding: 14px; text-align: center; border-radius: 8px; border: 1px solid #c4d6e7;">
+            ${otpCode}
+          </div>
+          <p style="font-size: 12px; color: #566271; margin-top: 16px;">This code is valid for 10 minutes. Do not share it with anyone.</p>
+        </div>
+      </div>
+    `
+  });
+}
+
+async function deliverOtpSms(toPhone, otpCode) {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  const from = process.env.TWILIO_PHONE_NUMBER;
+  if (!sid || !token || !from) {
+    const err = new Error('SMS OTP is not configured. Please use your Email ID or configure Twilio credentials in .env.');
+    err.status = 503;
+    throw err;
+  }
+
+  const formattedTo = toPhone.startsWith('+') ? toPhone : `+91${toPhone}`;
+  const body = new URLSearchParams({
+    To: formattedTo,
+    From: from,
+    Body: `Your RMC MBBS Admissions verification OTP is ${otpCode}. Valid for 10 minutes.`
+  });
+
+  const auth = Buffer.from(`${sid}:${token}`).toString('base64');
+  const resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${auth}`,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body: body.toString()
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`Failed to send SMS OTP: ${errText}`);
+  }
+}
+
+function normalizeOtpTarget(target, channel) {
+  if (channel === 'mobile') return normalizePhone(target);
+  if (channel === 'email') return normalizeEmail(target);
+  const raw = String(target || '').trim();
+  return raw.includes('@') ? normalizeEmail(raw) : normalizePhone(raw);
+}
+
+function findRegistrationByIdentifier(identifier) {
+  const raw = String(identifier || '').trim();
+  if (!raw) return null;
+  if (raw.includes('@')) {
+    const email = normalizeEmail(raw);
+    return db.prepare('SELECT * FROM pre_registrations WHERE LOWER(TRIM(student_email)) = ? ORDER BY id DESC').get(email) || null;
+  }
+  const phone = normalizePhone(raw);
+  if (phone.length === 10) {
+    const rows = db.prepare('SELECT * FROM pre_registrations ORDER BY id DESC').all();
+    return rows.find(r =>
+      normalizePhone(r.student_number) === phone ||
+      normalizePhone(r.father_number) === phone ||
+      normalizePhone(r.mother_number) === phone
+    ) || null;
+  }
+  return null;
+}
+
+// Send OTP (Email/Mobile verification, Login via OTP, or Forgot Password)
+app.post('/api/auth/send-otp', async (req, res) => {
+  try {
+    const { target, channel, purpose = 'login' } = req.body;
+    const detectedChannel = channel || (String(target || '').includes('@') ? 'email' : 'mobile');
+    const cleanTarget = normalizeOtpTarget(target, detectedChannel);
+
+    if (detectedChannel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTarget)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid Email ID.' });
+    }
+    if (detectedChannel === 'mobile' && cleanTarget.length !== 10) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid 10-digit Mobile Number.' });
+    }
+
+    if (purpose === 'login' || purpose === 'reset_password') {
+      const reg = findRegistrationByIdentifier(cleanTarget);
+      if (!reg) {
+        return res.status(404).json({
+          success: false,
+          error: purpose === 'reset_password'
+            ? 'No student registration found with this Email ID.'
+            : 'No student registration found with this Mobile No. / Email ID.'
+        });
+      }
+    }
+
+    const otpCode = generateOtpCode();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+
+    if (detectedChannel === 'email') {
+      await deliverOtpEmail(cleanTarget, otpCode, purpose);
+    } else {
+      await deliverOtpSms(cleanTarget, otpCode);
+    }
+
+    db.prepare(`
+      INSERT INTO otp_verifications (target, channel, otp_code, purpose, expires_at, verified, created_at)
+      VALUES (?, ?, ?, ?, ?, 0, ?)
+    `).run(cleanTarget, detectedChannel, otpCode, purpose, expiresAt, now.toISOString());
+
+    res.json({
+      success: true,
+      message: `6-digit OTP sent to your ${detectedChannel === 'email' ? 'Email ID' : 'Mobile Number'}. Please check your inbox.`,
+      channel: detectedChannel
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+// Verify OTP (Registration Email / Mobile verification)
+app.post('/api/auth/verify-otp', (req, res) => {
+  try {
+    const { target, otp, channel, purpose } = req.body;
+    const detectedChannel = channel || (String(target || '').includes('@') ? 'email' : 'mobile');
+    const cleanTarget = normalizeOtpTarget(target, detectedChannel);
+    const cleanOtp = String(otp || '').trim();
+
+    if (!cleanTarget || cleanOtp.length !== 6) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid 6-digit OTP.' });
+    }
+
+    let query = 'SELECT * FROM otp_verifications WHERE target = ? AND otp_code = ?';
+    const params = [cleanTarget, cleanOtp];
+    if (purpose) {
+      query += ' AND purpose = ?';
+      params.push(purpose);
+    }
+    query += ' ORDER BY id DESC LIMIT 1';
+
+    const record = db.prepare(query).get(...params);
+    if (!record) {
+      return res.status(400).json({ success: false, error: 'Invalid OTP code. Please check and try again.' });
+    }
+    if (new Date(record.expires_at) < new Date()) {
+      return res.status(400).json({ success: false, error: 'OTP has expired. Please request a new OTP.' });
+    }
+
+    db.prepare('UPDATE otp_verifications SET verified = 1 WHERE id = ?').run(record.id);
+
+    // If a pre_registration already exists, mark it verified too
+    if (detectedChannel === 'email') {
+      db.prepare('UPDATE pre_registrations SET email_verified = 1 WHERE LOWER(TRIM(student_email)) = ?').run(cleanTarget);
+    } else if (detectedChannel === 'mobile') {
+      db.prepare('UPDATE pre_registrations SET mobile_verified = 1 WHERE father_number = ? OR mother_number = ?').run(cleanTarget, cleanTarget);
+    }
+
+    res.json({ success: true, verified: true, channel: detectedChannel });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Forgot Password - Send Reset OTP
+app.post('/api/auth/forgot-password', async (req, res) => {
+  try {
+    const cleanEmail = normalizeEmail(req.body.email);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid registered Email ID.' });
+    }
+
+    const reg = db.prepare('SELECT id, student_name FROM pre_registrations WHERE LOWER(TRIM(student_email)) = ? ORDER BY id DESC').get(cleanEmail);
+    if (!reg) {
+      return res.status(404).json({ success: false, error: 'No student account found with this Email ID.' });
+    }
+
+    const otpCode = generateOtpCode();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+
+    await deliverOtpEmail(cleanEmail, otpCode, 'reset_password');
+
+    db.prepare(`
+      INSERT INTO otp_verifications (target, channel, otp_code, purpose, expires_at, verified, created_at)
+      VALUES (?, 'email', ?, 'reset_password', ?, 0, ?)
+    `).run(cleanEmail, otpCode, expiresAt, now.toISOString());
+
+    res.json({
+      success: true,
+      message: 'Password reset OTP sent to your registered Email ID. Please check your inbox.'
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+// Reset Password with OTP
+app.post('/api/auth/reset-password', (req, res) => {
+  try {
+    const cleanEmail = normalizeEmail(req.body.email);
+    const cleanOtp = String(req.body.otp || '').trim();
+    const newPassword = String(req.body.new_password || '');
+
+    if (!cleanEmail || cleanOtp.length !== 6) {
+      return res.status(400).json({ success: false, error: 'Valid Email ID and 6-digit OTP are required.' });
+    }
+    if (newPassword.length < 4) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 4 characters.' });
+    }
+
+    const record = db.prepare(`
+      SELECT * FROM otp_verifications
+      WHERE target = ? AND otp_code = ? AND purpose = 'reset_password'
+      ORDER BY id DESC LIMIT 1
+    `).get(cleanEmail, cleanOtp);
+
+    if (!record) {
+      return res.status(400).json({ success: false, error: 'Invalid reset OTP.' });
+    }
+    if (new Date(record.expires_at) < new Date()) {
+      return res.status(400).json({ success: false, error: 'Reset OTP has expired. Please request a new one.' });
+    }
+
+    const passwordHash = hashPassword(newPassword);
+    const now = new Date().toISOString();
+    db.prepare('UPDATE otp_verifications SET verified = 1 WHERE id = ?').run(record.id);
+    db.prepare('UPDATE pre_registrations SET password_hash = ?, email_verified = 1, updated_at = ? WHERE LOWER(TRIM(student_email)) = ?')
+      .run(passwordHash, now, cleanEmail);
+
+    res.json({ success: true, message: 'Password updated successfully. You can now log in.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 // Submit basic details (Student)
 app.post('/api/pre-registrations', (req, res) => {
   try {
     const {
       student_name,
+      student_number,
+      student_email,
+      password,
       father_name,
       mother_name,
       father_number,
@@ -877,8 +1180,17 @@ app.post('/api/pre-registrations', (req, res) => {
     if (!father_name || !String(father_name).trim()) errors.push("Father's Name is required.");
     if (!mother_name || !String(mother_name).trim()) errors.push("Mother's Name is required.");
 
+    const cleanEmail = normalizeEmail(student_email);
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      errors.push('Please enter a valid Student Email Address.');
+    }
+
+    const studentDigits = normalizePhone(student_number);
     const fatherDigits = normalizePhone(father_number);
     const motherDigits = normalizePhone(mother_number);
+    if (student_number !== undefined && student_number !== '' && studentDigits.length !== 10) {
+      errors.push('Valid 10-digit Student Mobile Number is required.');
+    }
     if (fatherDigits.length !== 10) errors.push("Valid 10-digit Father's Number is required.");
     if (motherDigits.length !== 10) errors.push("Valid 10-digit Mother's Number is required.");
 
@@ -896,16 +1208,30 @@ app.post('/api/pre-registrations', (req, res) => {
       return res.status(400).json({ success: false, errors, error: errors[0] });
     }
 
+    const emailVerifiedRow = cleanEmail
+      ? db.prepare("SELECT id FROM otp_verifications WHERE target = ? AND channel = 'email' AND verified = 1 LIMIT 1").get(cleanEmail)
+      : null;
+    const mobileVerifiedRow = studentDigits.length === 10
+      ? db.prepare("SELECT id FROM otp_verifications WHERE target = ? AND channel = 'mobile' AND verified = 1 LIMIT 1").get(studentDigits)
+      : null;
+
+    const passwordHash = password ? hashPassword(password) : '';
     const now = new Date().toISOString();
     const stmt = db.prepare(`
       INSERT INTO pre_registrations (
-        student_name, father_name, mother_name, father_number, mother_number,
+        student_name, student_number, student_email, password_hash, email_verified, mobile_verified,
+        father_name, mother_name, father_number, mother_number,
         biology_mark_12th, neet_mark, status, remark, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?)
     `);
 
     const info = stmt.run(
       String(student_name).trim(),
+      studentDigits,
+      cleanEmail,
+      passwordHash,
+      emailVerifiedRow ? 1 : 0,
+      mobileVerifiedRow ? 1 : 0,
       String(father_name).trim(),
       String(mother_name).trim(),
       fatherDigits,
@@ -916,7 +1242,7 @@ app.post('/api/pre-registrations', (req, res) => {
       now
     );
 
-    const registration = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(info.lastInsertRowid);
+    const registration = db.prepare('SELECT id, student_name, student_number, student_email, email_verified, mobile_verified, father_name, mother_name, father_number, mother_number, biology_mark_12th, neet_mark, status, created_at, updated_at FROM pre_registrations WHERE id = ?').get(info.lastInsertRowid);
     res.status(201).json({ success: true, registration });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -989,7 +1315,9 @@ app.patch('/api/pre-registrations/:id/decision', (req, res) => {
     const {
       status,
       remark,
+      admin_name,
       student_name,
+      student_number,
       father_name,
       mother_name,
       father_number,
@@ -1008,12 +1336,13 @@ app.patch('/api/pre-registrations/:id/decision', (req, res) => {
         const nextStatus = allowedStatuses.includes(status) ? status : 'pending';
         db.prepare(`
           INSERT INTO pre_registrations (
-            id, student_name, father_name, mother_name, father_number, mother_number,
-            biology_mark_12th, neet_mark, status, remark, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, student_name, student_number, father_name, mother_name, father_number, mother_number,
+            biology_mark_12th, neet_mark, status, remark, admin_name, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           String(student_name).trim(),
+          normalizePhone(student_number),
           String(father_name || '').trim(),
           String(mother_name || '').trim(),
           normalizePhone(father_number),
@@ -1022,6 +1351,7 @@ app.patch('/api/pre-registrations/:id/decision', (req, res) => {
           Number(neet_mark || 0),
           nextStatus,
           String(remark || ''),
+          String(admin_name || '').trim(),
           now,
           now
         );
@@ -1037,13 +1367,14 @@ app.patch('/api/pre-registrations/:id/decision', (req, res) => {
     }
 
     const nextRemark = remark !== undefined ? String(remark) : existing.remark;
+    const nextAdminName = admin_name !== undefined ? String(admin_name).trim() : (existing.admin_name || '');
     const now = new Date().toISOString();
 
     db.prepare(`
       UPDATE pre_registrations
-      SET status = ?, remark = ?, updated_at = ?
+      SET status = ?, remark = ?, admin_name = ?, updated_at = ?
       WHERE id = ?
-    `).run(nextStatus, nextRemark, now, id);
+    `).run(nextStatus, nextRemark, nextAdminName, now, id);
 
     const updated = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(id);
     res.json({ success: true, registration: updated });
@@ -1052,32 +1383,92 @@ app.patch('/api/pre-registrations/:id/decision', (req, res) => {
   }
 });
 
-// Student Login (2 fields: Student Name + Father's Number)
+// Student Login (supports Email+Password, Mobile/Email+OTP, or Student Name+Father's Number)
 app.post('/api/pre-registrations/login', (req, res) => {
   try {
-    const { student_name, father_number } = req.body;
-    const cleanName = String(student_name || '').trim().toLowerCase();
-    const cleanFatherPhone = normalizePhone(father_number);
+    const {
+      mode,
+      email,
+      password,
+      identifier,
+      otp,
+      student_name,
+      student_number,
+      father_number
+    } = req.body;
 
-    if (!cleanName || cleanFatherPhone.length !== 10) {
-      return res.status(400).json({
-        success: false,
-        error: "Please enter both Student Name and valid 10-digit Father's Number."
-      });
-    }
+    let reg = null;
 
-    const rows = db.prepare(`
-      SELECT * FROM pre_registrations
-      WHERE LOWER(TRIM(student_name)) = ?
-      ORDER BY id DESC
-    `).all(cleanName);
+    if (mode === 'otp' || (identifier && otp)) {
+      const cleanId = normalizeOtpTarget(identifier);
+      const cleanOtp = String(otp || '').trim();
+      if (!cleanId || cleanOtp.length !== 6) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter your Mobile No. / Email ID and the 6-digit OTP.'
+        });
+      }
 
-    const reg = rows.find(r => normalizePhone(r.father_number) === cleanFatherPhone);
-    if (!reg) {
-      return res.status(404).json({
-        success: false,
-        error: "No matching student record found. Please verify Student Name and Father's Number."
-      });
+      const otpRecord = db.prepare(`
+        SELECT * FROM otp_verifications
+        WHERE target = ? AND otp_code = ? AND purpose = 'login'
+        ORDER BY id DESC LIMIT 1
+      `).get(cleanId, cleanOtp);
+
+      if (!otpRecord) {
+        return res.status(400).json({ success: false, error: 'Invalid OTP code. Please check and try again.' });
+      }
+      if (new Date(otpRecord.expires_at) < new Date()) {
+        return res.status(400).json({ success: false, error: 'OTP has expired. Please request a new OTP.' });
+      }
+
+      reg = findRegistrationByIdentifier(cleanId);
+      if (!reg) {
+        return res.status(404).json({ success: false, error: 'No matching student registration found.' });
+      }
+
+      db.prepare('UPDATE otp_verifications SET verified = 1 WHERE id = ?').run(otpRecord.id);
+      if (otpRecord.channel === 'email') {
+        db.prepare('UPDATE pre_registrations SET email_verified = 1 WHERE id = ?').run(reg.id);
+      } else {
+        db.prepare('UPDATE pre_registrations SET mobile_verified = 1 WHERE id = ?').run(reg.id);
+      }
+    } else if (email && password) {
+      const cleanEmail = normalizeEmail(email);
+      reg = db.prepare('SELECT * FROM pre_registrations WHERE LOWER(TRIM(student_email)) = ? ORDER BY id DESC').get(cleanEmail);
+      if (!reg || !verifyPassword(password, reg.password_hash)) {
+        return res.status(401).json({
+          success: false,
+          error: 'Invalid Email ID or Password.'
+        });
+      }
+    } else {
+      const cleanName = String(student_name || '').trim().toLowerCase();
+      const cleanPhone = normalizePhone(student_number || father_number);
+
+      if (!cleanName || cleanPhone.length !== 10) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter Student Name and valid 10-digit Student Mobile Number.'
+        });
+      }
+
+      const rows = db.prepare(`
+        SELECT * FROM pre_registrations
+        WHERE LOWER(TRIM(student_name)) = ?
+        ORDER BY id DESC
+      `).all(cleanName);
+
+      reg = rows.find(r =>
+        normalizePhone(r.student_number) === cleanPhone ||
+        (!r.student_number && normalizePhone(r.father_number) === cleanPhone)
+      );
+      if (!reg) {
+        return res.status(404).json({
+          success: false,
+          error: 'No matching student record found. Please verify Student Name and Student Mobile Number.'
+        });
+      }
     }
 
     if (reg.status === 'rejected') {
@@ -1098,13 +1489,15 @@ app.post('/api/pre-registrations/login', (req, res) => {
 
     // Check if student already started an 8-step application
     let existingApp = null;
+    const cleanNameForApp = String(reg.student_name || '').trim().toLowerCase();
+    const cleanPhoneForApp = normalizePhone(reg.father_number);
     const appCandidates = db.prepare(`
       SELECT * FROM applications
       WHERE LOWER(TRIM(candidate_name)) = ?
       ORDER BY id DESC
-    `).all(cleanName);
+    `).all(cleanNameForApp);
 
-    const matchedApp = appCandidates.find(a => normalizePhone(a.father_mobile) === cleanFatherPhone);
+    const matchedApp = appCandidates.find(a => normalizePhone(a.father_mobile) === cleanPhoneForApp);
     if (matchedApp) {
       const marks = db.prepare('SELECT * FROM qualifying_exam_marks WHERE application_id = ?').all(matchedApp.id);
       const ia_subjects = db.prepare('SELECT * FROM ia_assessment_subjects WHERE application_id = ?').all(matchedApp.id);
@@ -1112,7 +1505,7 @@ app.post('/api/pre-registrations/login', (req, res) => {
       existingApp = { ...matchedApp, marks, ia_subjects, documents };
     }
 
-    const { remark: _omittedRemark, ...studentSafeRegistration } = reg;
+    const { remark: _omittedRemark, password_hash: _omittedPw, ...studentSafeRegistration } = reg;
     res.json({
       success: true,
       registration: studentSafeRegistration,

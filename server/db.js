@@ -215,6 +215,11 @@ CREATE TABLE IF NOT EXISTS anti_ragging_committee (
 CREATE TABLE IF NOT EXISTS pre_registrations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   student_name TEXT NOT NULL,
+  student_number TEXT DEFAULT '',
+  student_email TEXT DEFAULT '',
+  password_hash TEXT DEFAULT '',
+  email_verified INTEGER DEFAULT 0,
+  mobile_verified INTEGER DEFAULT 0,
   father_name TEXT NOT NULL,
   mother_name TEXT NOT NULL,
   father_number TEXT NOT NULL,
@@ -223,12 +228,45 @@ CREATE TABLE IF NOT EXISTS pre_registrations (
   neet_mark REAL NOT NULL,
   status TEXT DEFAULT 'pending',
   remark TEXT DEFAULT '',
+  admin_name TEXT DEFAULT '',
   application_id INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (application_id) REFERENCES applications (id) ON DELETE SET NULL
 );
+
+CREATE TABLE IF NOT EXISTS otp_verifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  otp_code TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  verified INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL
+);
 `);
+
+// Safely migrate existing pre_registrations table if columns were added after initial creation
+const preRegCols = db.prepare('PRAGMA table_info(pre_registrations)').all().map(c => c.name);
+if (!preRegCols.includes('student_email')) {
+  db.exec("ALTER TABLE pre_registrations ADD COLUMN student_email TEXT DEFAULT ''");
+}
+if (!preRegCols.includes('student_number')) {
+  db.exec("ALTER TABLE pre_registrations ADD COLUMN student_number TEXT DEFAULT ''");
+}
+if (!preRegCols.includes('password_hash')) {
+  db.exec("ALTER TABLE pre_registrations ADD COLUMN password_hash TEXT DEFAULT ''");
+}
+if (!preRegCols.includes('email_verified')) {
+  db.exec('ALTER TABLE pre_registrations ADD COLUMN email_verified INTEGER DEFAULT 0');
+}
+if (!preRegCols.includes('mobile_verified')) {
+  db.exec('ALTER TABLE pre_registrations ADD COLUMN mobile_verified INTEGER DEFAULT 0');
+}
+if (!preRegCols.includes('admin_name')) {
+  db.exec("ALTER TABLE pre_registrations ADD COLUMN admin_name TEXT DEFAULT ''");
+}
 
 // Populate Anti-Ragging Committee from the official form if not already populated
 const committeeCountStmt = db.prepare('SELECT COUNT(*) as count FROM anti_ragging_committee');

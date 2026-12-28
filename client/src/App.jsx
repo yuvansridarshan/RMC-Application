@@ -244,13 +244,13 @@ function validateStep(stepIndex, data) {
     if (!data.candidate_declaration_agreed) {
       stepErrors.candidate_declaration_agreed = 'Candidate Declaration (Page 14) must be accepted.';
     }
-    if (!data.candidate_decl_name?.trim()) {
+    if (!data.candidate_decl_name?.trim() && !data.candidate_name?.trim()) {
       stepErrors.candidate_decl_name = 'Candidate signature name in block letters is required.';
     }
     if (!data.parent_declaration_agreed) {
       stepErrors.parent_declaration_agreed = 'Parent / Guardian Declaration (Page 14) must be accepted.';
     }
-    if (!data.parent_decl_name?.trim()) {
+    if (!data.parent_decl_name?.trim() && !data.father_name?.trim() && !data.mother_name?.trim()) {
       stepErrors.parent_decl_name = 'Parent signature name in block letters is required.';
     }
   }
@@ -553,13 +553,17 @@ export default function App() {
     setFormData({
       ...initialFormData,
       candidate_name: registration.student_name || '',
+      student_mobile: registration.student_number || '',
+      student_email: registration.student_email || '',
       father_name: registration.father_name || '',
       mother_name: registration.mother_name || '',
       father_mobile: registration.father_number || '',
       mother_mobile: registration.mother_number || '',
       neet_marks: registration.neet_mark !== undefined && registration.neet_mark !== null ? registration.neet_mark : '',
       ia_parent_name: registration.father_name || '',
-      ia_parent_mobile: registration.father_number || ''
+      ia_parent_mobile: registration.father_number || '',
+      candidate_decl_name: registration.student_name || '',
+      parent_decl_name: registration.father_name || ''
     });
     setSubmittedData(null);
     setCurrentStep(0);

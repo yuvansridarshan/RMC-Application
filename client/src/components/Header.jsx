@@ -13,10 +13,10 @@ export default function Header({
   return (
     <header className="bg-white border-b border-slate-200 shadow-xs no-print sticky top-0 z-40">
       {/* Top Strip */}
-      <div className="bg-[#0b1d3a] px-4 py-1.5 text-xs text-slate-300">
+      <div className="bg-[#0b3358] px-4 py-1.5 text-xs text-slate-200">
         <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-2">
           <div className="flex items-center space-x-3 text-[11px]">
-            <span className="inline-flex items-center px-2 py-0.2 rounded text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/30">
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-[#F4711E]/20 text-[#ffd2b9] border border-[#F4711E]/40">
               MBBS ADMISSION 2026–27
             </span>
             <span className="hidden sm:inline">The Tamil Nadu Dr. M.G.R. Medical University Affiliated</span>
@@ -26,7 +26,7 @@ export default function Header({
             <span>Admissions Desk: <strong className="text-white">044-27176404 / 05</strong></span>
             <button 
               onClick={onOpenCommittee}
-              className="text-amber-400 hover:text-amber-300 underline font-semibold flex items-center space-x-1"
+              className="text-[#ffd2b9] hover:text-[#F4711E] underline font-semibold flex items-center space-x-1"
             >
               <ShieldAlert className="w-3.5 h-3.5 mr-0.5" />
               <span>Anti-Ragging Helpline</span>
@@ -50,10 +50,10 @@ export default function Header({
             </div>
 
             <div className="border-l border-slate-200 pl-4">
-              <div className="text-[10px] font-bold tracking-wider text-teal-700 uppercase">
+              <div className="text-[10px] font-bold tracking-wider text-[#F4711E] uppercase">
                 Sri Devi Karumariamman Educational Trust
               </div>
-              <h1 className="text-sm sm:text-base font-extrabold text-[#0f294a] uppercase tracking-tight leading-tight">
+              <h1 className="text-sm sm:text-base font-extrabold text-[#0F4475] uppercase tracking-tight leading-tight">
                 Rajalakshmi Medical College Hospital &amp; Research Institute
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block">
@@ -95,8 +95,8 @@ export default function Header({
                 onClick={() => setActiveTab('form')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${
                   activeTab === 'form'
-                    ? 'bg-[#0f294a] text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-[#0F4475] text-white shadow-xs'
+                    : 'text-[#566271] hover:bg-[#f3f7fc]'
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
@@ -109,14 +109,14 @@ export default function Header({
                 onClick={() => setActiveTab('portal')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${
                   activeTab === 'portal'
-                    ? 'bg-[#0f294a] text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-[#0F4475] text-white shadow-xs'
+                    : 'text-[#566271] hover:bg-[#f3f7fc]'
                 }`}
               >
                 <UserCheck className="w-3.5 h-3.5" />
                 <span>Office Scrutiny Dashboard</span>
                 {stats?.total > 0 && (
-                  <span className="ml-1 px-1.5 py-0.2 text-[10px] rounded-full bg-teal-600 text-white font-mono">
+                  <span className="ml-1 px-1.5 py-0.2 text-[10px] rounded-full bg-[#F4711E] text-white font-mono">
                     {stats.total}
                   </span>
                 )}

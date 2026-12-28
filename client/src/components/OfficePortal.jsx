@@ -14,6 +14,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
   const [preRegSearch, setPreRegSearch] = useState('');
   const [preRegStatusFilter, setPreRegStatusFilter] = useState('');
   const [remarkDrafts, setRemarkDrafts] = useState({});
+  const [adminNameDrafts, setAdminNameDrafts] = useState({});
   const [updatingId, setUpdatingId] = useState(null);
   const [showPreRegExportMenu, setShowPreRegExportMenu] = useState(false);
   const preRegExportMenuRef = useRef(null);
@@ -66,10 +67,13 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
         setPreRegs(data.registrations);
         setPreRegCounts(data.counts);
         const drafts = {};
+        const adminDrafts = {};
         data.registrations.forEach((r) => {
           drafts[r.id] = r.remark || '';
+          adminDrafts[r.id] = r.admin_name || '';
         });
         setRemarkDrafts(drafts);
+        setAdminNameDrafts(adminDrafts);
       }
     } catch (err) {
       console.error('Error fetching pre-registrations:', err);
@@ -91,7 +95,9 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
         body: JSON.stringify({
           status: decisionStatus,
           remark: remarkDrafts[reg.id] ?? '',
+          admin_name: adminNameDrafts[reg.id] ?? '',
           student_name: reg.student_name,
+          student_number: reg.student_number,
           father_name: reg.father_name,
           mother_name: reg.mother_name,
           father_number: reg.father_number,
@@ -126,6 +132,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
       'NEET Mark',
       'Status',
       'Remark',
+      'Admin Name',
       'Submitted At'
     ];
     const rows = preRegs.map((r) => [
@@ -139,6 +146,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
       r.neet_mark ?? '',
       `"${(r.status || 'pending').toUpperCase()}"`,
       `"${(remarkDrafts[r.id] ?? r.remark ?? '').replace(/"/g, '""')}"`,
+      `"${(adminNameDrafts[r.id] ?? r.admin_name ?? '').replace(/"/g, '""')}"`,
       `"${r.created_at || ''}"`
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
@@ -165,6 +173,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
       'NEET Mark': r.neet_mark ?? '',
       'Status': (r.status || 'pending').toUpperCase(),
       'Remark': remarkDrafts[r.id] ?? r.remark ?? '',
+      'Admin Name': adminNameDrafts[r.id] ?? r.admin_name ?? '',
       'Submitted At': r.created_at ? new Date(r.created_at).toLocaleString() : ''
     }));
     const worksheet = XLSX.utils.json_to_sheet(data);
@@ -688,6 +697,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                       <th className="px-4 py-3 text-center">NEET Mark</th>
                       <th className="px-4 py-3 text-center">Status</th>
                       <th className="px-4 py-3 min-w-[200px]">Remark</th>
+                      <th className="px-4 py-3 min-w-[160px]">Admin Name</th>
                       <th className="px-4 py-3 text-right">Action (Proceed / Reject)</th>
                     </tr>
                   </thead>
@@ -735,6 +745,17 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                               setRemarkDrafts((prev) => ({ ...prev, [reg.id]: e.target.value }))
                             }
                             placeholder="Enter admin remark..."
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0f294a] outline-none bg-white"
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <input
+                            type="text"
+                            value={adminNameDrafts[reg.id] ?? ''}
+                            onChange={(e) =>
+                              setAdminNameDrafts((prev) => ({ ...prev, [reg.id]: e.target.value }))
+                            }
+                            placeholder="Enter admin name..."
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0f294a] outline-none bg-white"
                           />
                         </td>
