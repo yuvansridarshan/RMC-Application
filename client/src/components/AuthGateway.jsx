@@ -813,20 +813,6 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                     </button>
                   </div>
 
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLoginMode('otp');
-                        setStudentError('');
-                        setStudentInfo('');
-                      }}
-                      className="text-[11px] font-semibold text-[#0F4475] hover:text-[#F4711E] transition-colors"
-                    >
-                      Login via OTP
-                    </button>
-                  </div>
-
                   <label className="flex items-center space-x-2 text-xs text-[#566271] cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -844,28 +830,6 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                   >
                     {studentLoading ? 'Verifying...' : 'LOGIN'}
                   </button>
-
-                  <div className="pt-1 text-center space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLoginMode('forgot');
-                        setStudentError('');
-                        setStudentInfo('');
-                        setForgotOtpSent(false);
-                      }}
-                      className="block w-full text-xs font-semibold text-[#0F4475] hover:text-[#F4711E]"
-                    >
-                      Forgot Password?
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCardTab('register')}
-                      className="block w-full text-xs font-semibold text-[#0F4475] hover:text-[#F4711E]"
-                    >
-                      Click Here To Register
-                    </button>
-                  </div>
                 </form>
               ) : loginMode === 'otp' ? (
                 <form onSubmit={handleOtpLoginSubmit} className="space-y-3.5">
