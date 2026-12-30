@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Filter, Eye, CheckCircle2, XCircle, FileText, Printer, Building2, UserCheck, ShieldCheck, RefreshCw, Download, Award, Clock, Phone, FileSpreadsheet, ChevronDown } from 'lucide-react';
+import { Search, Filter, Eye, CheckCircle2, XCircle, FileText, Printer, Building2, UserCheck, ShieldCheck, RefreshCw, Download, Award, Clock, Phone, FileSpreadsheet, ChevronDown, Trash2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -117,6 +117,47 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
       alert('Network error updating student decision');
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  const handleDeletePreReg = async (reg) => {
+    if (!window.confirm(`Delete basic registration for "${reg.student_name}" (#${reg.id})?`)) {
+      return;
+    }
+    setUpdatingId(reg.id);
+    try {
+      const res = await fetch(`/api/pre-registrations/${reg.id}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchPreRegistrations();
+      } else {
+        alert(data.error || 'Failed to delete record');
+      }
+    } catch {
+      alert('Network error deleting record');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleDeleteApplication = async (app) => {
+    if (!window.confirm(`Delete application "${app.application_no}" (${app.candidate_name || 'Draft'})? This cannot be undone.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/applications/${app.id}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchApplications();
+      } else {
+        alert(data.error || 'Failed to delete application');
+      }
+    } catch {
+      alert('Network error deleting application');
     }
   };
 
@@ -794,6 +835,16 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                               <XCircle className="w-3.5 h-3.5" />
                               <span>Reject</span>
                             </button>
+                            <button
+                              type="button"
+                              disabled={updatingId === reg.id}
+                              onClick={() => handleDeletePreReg(reg)}
+                              className="px-2.5 py-1.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 disabled:opacity-50 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold inline-flex items-center space-x-1 transition-all"
+                              title="Delete record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1015,6 +1066,15 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>Print Booklet</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleDeleteApplication(app)}
+                        className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded text-[11px] font-semibold border border-rose-200 transition-all inline-flex items-center space-x-1"
+                        title="Delete application"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
                       </button>
                     </td>
                   </tr>

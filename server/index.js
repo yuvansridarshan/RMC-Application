@@ -111,6 +111,7 @@ const allowedOrigins = new Set(
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'https://rmc-application.vercel.app',
+    'https://rmcapplication.campus-notes.in',
     ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
     ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()).filter(Boolean) : [])
   ]
@@ -586,6 +587,21 @@ app.get('/api/applications/:id', requireAuth, (req, res) => {
         documents
       }
     });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 6B. Delete Single Application by ID (Admin only)
+app.delete('/api/applications/:id', requireAdmin, (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT id FROM applications WHERE id = ?').get(id);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Application not found' });
+    }
+    db.prepare('DELETE FROM applications WHERE id = ?').run(id);
+    res.json({ success: true, message: 'Application deleted successfully.', id });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1621,6 +1637,21 @@ app.patch('/api/pre-registrations/:id/decision', requireAdmin, (req, res) => {
 
     const updated = db.prepare('SELECT * FROM pre_registrations WHERE id = ?').get(id);
     res.json({ success: true, registration: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Delete pre-registration record (Admin only)
+app.delete('/api/pre-registrations/:id', requireAdmin, (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT id FROM pre_registrations WHERE id = ?').get(id);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Student pre-registration record not found.' });
+    }
+    db.prepare('DELETE FROM pre_registrations WHERE id = ?').run(id);
+    res.json({ success: true, message: 'Pre-registration record deleted successfully.', id });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
