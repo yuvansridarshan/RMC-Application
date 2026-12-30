@@ -194,10 +194,6 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
         setLoginAvailable(Boolean(data.loginAvailable));
         if (data.registration) {
           setTrackedReg(data.registration);
-          if (data.registration.status === 'proceed') {
-            setLoginName((prev) => prev || data.registration.student_name || '');
-            setLoginFatherNumber((prev) => prev || data.registration.student_number || data.registration.father_number || '');
-          }
         }
       }
     } catch (err) {
@@ -466,7 +462,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
 
   return (
     <div className="min-h-screen bg-[#f3f7fc] text-[#1c2733] flex flex-col justify-between font-sans">
-      
+
       {/* 1. TOP NOTIFICATION BAR */}
       <div className="bg-[#0b3358] text-slate-200 text-xs py-2 px-4 border-b border-[#0F4475]">
         <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-2">
@@ -487,13 +483,13 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
       {/* 2. MAIN INSTITUTIONAL HEADER */}
       <header className="bg-white border-b border-[#e2e8f0] sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex justify-between items-center gap-4">
-          
+
           {/* Logo & College Name */}
           <div className="flex items-center space-x-4">
             <div className="p-1 bg-white rounded-lg shrink-0">
-              <img 
-                src="/rmc-logo.png" 
-                alt="Rajalakshmi HealthCity Logo" 
+              <img
+                src="/rmc-logo.png"
+                alt="Rajalakshmi HealthCity Logo"
                 className="h-10 sm:h-12 w-auto object-contain"
               />
             </div>
@@ -564,11 +560,10 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                     setCardTab('register');
                     setBasicError('');
                   }}
-                  className={`pb-2.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${
-                    cardTab === 'register'
-                      ? 'border-[#F4711E] text-[#0F4475]'
-                      : 'border-transparent text-slate-400 hover:text-slate-700'
-                  }`}
+                  className={`pb-2.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${cardTab === 'register'
+                    ? 'border-[#F4711E] text-[#0F4475]'
+                    : 'border-transparent text-slate-400 hover:text-slate-700'
+                    }`}
                 >
                   Register
                 </button>
@@ -578,11 +573,10 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                     setCardTab('login');
                     setStudentError('');
                   }}
-                  className={`pb-2.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${
-                    cardTab === 'login'
-                      ? 'border-[#F4711E] text-[#0F4475]'
-                      : 'border-transparent text-slate-400 hover:text-slate-700'
-                  }`}
+                  className={`pb-2.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${cardTab === 'login'
+                    ? 'border-[#F4711E] text-[#0F4475]'
+                    : 'border-transparent text-slate-400 hover:text-slate-700'
+                    }`}
                 >
                   Login
                 </button>
@@ -592,13 +586,12 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                 trackedReg ? (
                   <div className="space-y-4">
                     <div
-                      className={`p-4 rounded-xl border text-xs space-y-2 ${
-                        trackedReg.status === 'proceed'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                          : trackedReg.status === 'rejected'
+                      className={`p-4 rounded-xl border text-xs space-y-2 ${trackedReg.status === 'proceed'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : trackedReg.status === 'rejected'
                           ? 'bg-rose-50 border-rose-200 text-rose-900'
                           : 'bg-amber-50 border-amber-200 text-amber-900'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-black uppercase tracking-wider text-[11px] flex items-center space-x-1.5">
@@ -613,8 +606,8 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                             {trackedReg.status === 'proceed'
                               ? 'Approved — Ready to Login'
                               : trackedReg.status === 'rejected'
-                              ? 'Application Rejected'
-                              : 'Submitted — Pending Review'}
+                                ? 'Application Rejected'
+                                : 'Submitted — Pending Review'}
                           </span>
                         </span>
                         <button
@@ -1199,7 +1192,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                 <span className="text-[10px] font-bold text-teal-700 uppercase tracking-widest block">College Admission Cell</span>
                 <h3 className="text-base font-bold text-[#0f294a] uppercase">Office Scrutiny &amp; Dean Portal</h3>
               </div>
-              <button 
+              <button
                 onClick={() => setShowAdminModal(false)}
                 className="text-slate-400 hover:text-slate-700 text-sm font-bold"
               >
@@ -1225,11 +1218,10 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                       type="button"
                       key={role}
                       onClick={() => setAdminRole(role)}
-                      className={`py-2 px-2 text-xs font-bold rounded-lg border transition-all text-center ${
-                        adminRole === role
-                          ? 'bg-[#0f294a] text-white border-[#0f294a] shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
+                      className={`py-2 px-2 text-xs font-bold rounded-lg border transition-all text-center ${adminRole === role
+                        ? 'bg-[#0f294a] text-white border-[#0f294a] shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
                     >
                       {role}
                     </button>
@@ -1296,7 +1288,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
       <footer className="bg-[#0b1d3a] text-slate-400 text-xs py-10 border-t border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8 pb-8 border-b border-slate-800">
-            
+
             {/* Col 1 */}
             <div className="space-y-3">
               <div className="bg-white p-2 rounded-lg inline-block">

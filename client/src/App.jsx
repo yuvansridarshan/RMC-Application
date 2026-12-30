@@ -284,15 +284,19 @@ export default function App() {
   const [errors, setErrors] = useState({});
   const [stats, setStats] = useState(null);
 
-  // Fetch stats on load
-  useEffect(() => {
+  // Fetch stats on load & tab switch
+  const refreshStats = () => {
     fetch('/api/stats')
       .then((res) => res.json())
       .then((data) => {
         if (data.success) setStats(data.stats);
       })
       .catch(console.error);
-  }, []);
+  };
+
+  useEffect(() => {
+    refreshStats();
+  }, [activeTab]);
 
   const showNotification = (msg, type = 'success') => {
     setNotification({ msg, type });
