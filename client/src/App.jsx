@@ -271,100 +271,10 @@ export default function App() {
   const [printData, setPrintData] = useState(null);
 
   const [lastAutoSaved, setLastAutoSaved] = useState(null);
-
-  // Fill Sample Verified Candidate Data
-  const handleFillSampleData = () => {
-    setFormData({
-      ...initialFormData,
-      roll_no: 'MBBS-2026-077',
-      mode_of_admission: 'Round 1',
-      allotted_quota: 'Govt.',
-      dme_allotment_date: '2026-08-16',
-      date_of_admission: '2026-08-23',
-      candidate_name: 'Adithya Narayanan',
-      gender: 'Male',
-      neet_roll_no: '3104088921',
-      neet_marks: 635,
-      neet_communal_rank: '142',
-      neet_state_rank: '620',
-      dme_merit_no: 'DME-3204',
-      category: 'BC',
-      is_local: 'Local',
-      date_of_birth: '2007-04-12',
-      age_as_on_cutoff: 19,
-      allotment_in: 'Round 1',
-      allotted_category: 'Govt.',
-      student_mobile: '9840234567',
-      student_pan: 'ABCDE5678M',
-      student_aadhar: '998877665544',
-      student_email: 'adithya.narayanan@example.com',
-      student_type: 'Hosteller',
-      mother_tongue: 'Tamil',
-      identification_mark_1: 'A mole on the left side of neck',
-      identification_mark_2: 'A small scar on right wrist',
-      father_name: 'Narayanan S',
-      father_mobile: '9840234568',
-      father_email: 'narayanan.s@example.com',
-      father_occupation: 'Civil Engineer',
-      mother_name: 'Kavitha N',
-      mother_mobile: '9840234569',
-      mother_email: 'kavitha.n@example.com',
-      landline_no: '044-24567899',
-      address_street: '7, Rajalakshmi Avenue, Pennalur',
-      address_place: 'Sriperumbudur',
-      address_district: 'Kanchipuram',
-      address_pincode: '602117',
-      address_state: 'Tamil Nadu',
-      local_guardian_name: 'Venkatesan R',
-      local_guardian_mobile: '9840234570',
-      qualifying_exam_board: 'Tamil Nadu Board of Higher Secondary Education',
-      marks: [
-        { subject_name: 'Botany', max_marks: 100, marks_obtained: 94, percentage: '94.00' },
-        { subject_name: 'Zoology', max_marks: 100, marks_obtained: 96, percentage: '96.00' },
-        { subject_name: 'Physics', max_marks: 100, marks_obtained: 90, percentage: '90.00' },
-        { subject_name: 'Chemistry', max_marks: 100, marks_obtained: 92, percentage: '92.00' },
-        { subject_name: 'Total marks of the above 4 subjects', max_marks: 400, marks_obtained: 372, percentage: '93.00' },
-        { subject_name: 'English', max_marks: 100, marks_obtained: 88, percentage: '88.00' }
-      ],
-      bond1_submitted: 'YES',
-      bond2_submitted: 'YES',
-      bond3_submitted: 'YES',
-      bond4_submitted: 'YES',
-      bond5_submitted: 'YES',
-      ia_parent_undertaking_agreed: 1,
-      ia_parent_name: 'Narayanan S',
-      ia_parent_mobile: '9840234568',
-      ia_parent_relation: 'Father',
-      annexure1_undertaking_agreed: 1,
-      annexure1_student_name: 'Adithya Narayanan',
-      annexure1_parent_name: 'Narayanan S',
-      course_undertaking_agreed: 1,
-      course_undertaking_date: '2026-08-23',
-      course_candidate_name: 'Adithya Narayanan',
-      course_parent_name: 'Narayanan S',
-      course_parent_relation: 'Father',
-      dress_code_agreed: 1,
-      dress_code_date: '2026-08-23',
-      dress_code_candidate_name: 'Adithya Narayanan',
-      dress_code_parent_name: 'Narayanan S',
-      dress_code_parent_relation: 'Father',
-      rules_declaration_agreed: 1,
-      rules_declaration_date: '2026-08-23',
-      rules_student_name: 'Adithya Narayanan',
-      rules_parent_name: 'Narayanan S',
-      candidate_declaration_agreed: 1,
-      candidate_decl_place: 'Sriperumbudur',
-      candidate_decl_date: '2026-08-23',
-      candidate_decl_name: 'Adithya Narayanan',
-      parent_declaration_agreed: 1,
-      parent_decl_place: 'Sriperumbudur',
-      parent_decl_date: '2026-08-23',
-      parent_decl_name: 'Narayanan S',
-      parent_decl_relation: 'Son'
-    });
-    setMaxUnlockedStep(7);
-    showNotification('Sample verified candidate data populated! All 8 steps unlocked for review.', 'success');
-  };
+  const [adminResetNewPass, setAdminResetNewPass] = useState('');
+  const [adminResetConfirmPass, setAdminResetConfirmPass] = useState('');
+  const [adminResetError, setAdminResetError] = useState('');
+  const [adminResetLoading, setAdminResetLoading] = useState(false);
   const [isDraftSaving, setIsDraftSaving] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notification, setNotification] = useState(null);
@@ -590,12 +500,67 @@ export default function App() {
   const handleAdminLogin = (adminInfo) => {
     setCurrentUser({
       type: 'admin',
+      id: adminInfo.id,
       role: adminInfo.role,
       name: adminInfo.name,
-      username: adminInfo.username
+      username: adminInfo.username,
+      mustResetPassword: Boolean(adminInfo.mustResetPassword)
     });
-    setActiveTab('portal');
-    showNotification(`Logged in as ${adminInfo.name}`, 'success');
+    setAdminResetNewPass('');
+    setAdminResetConfirmPass('');
+    setAdminResetError('');
+    if (adminInfo.mustResetPassword) {
+      setActiveTab('admin_reset');
+      showNotification(`Welcome ${adminInfo.username}. Please reset your default password to continue.`, 'success');
+    } else {
+      setActiveTab('portal');
+      showNotification(`Logged in as ${adminInfo.name}`, 'success');
+    }
+  };
+
+  // First-Time Admin Password Reset
+  const handleAdminResetPassword = async (e) => {
+    e.preventDefault();
+    setAdminResetError('');
+    if (adminResetNewPass.length < 6) {
+      setAdminResetError('New password must be at least 6 characters.');
+      return;
+    }
+    if (adminResetNewPass === 'admin@123') {
+      setAdminResetError('Please choose a new password different from the default password.');
+      return;
+    }
+    if (adminResetNewPass !== adminResetConfirmPass) {
+      setAdminResetError('New password and confirm password do not match.');
+      return;
+    }
+
+    setAdminResetLoading(true);
+    try {
+      const res = await fetch('/api/admin/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          new_password: adminResetNewPass,
+          confirm_password: adminResetConfirmPass
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (data.token) localStorage.setItem('rmc_auth_token', data.token);
+        setCurrentUser((prev) => ({ ...prev, mustResetPassword: false }));
+        setAdminResetNewPass('');
+        setAdminResetConfirmPass('');
+        setActiveTab('portal');
+        showNotification('Password updated! Welcome to the Office Scrutiny Portal.', 'success');
+      } else {
+        setAdminResetError(data.error || 'Failed to reset password.');
+      }
+    } catch {
+      setAdminResetError('Network error while resetting password.');
+    } finally {
+      setAdminResetLoading(false);
+    }
   };
 
   // Logout / Switch Portal
@@ -663,8 +628,73 @@ export default function App() {
           />
         )}
 
+        {/* VIEW 3A: FIRST-TIME ADMIN PASSWORD RESET */}
+        {activeTab === 'admin_reset' && currentUser?.type === 'admin' && (
+          <div className="max-w-md mx-auto my-8 bg-white rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-8 space-y-5">
+            <div className="border-b border-slate-200 pb-3">
+              <span className="text-[10px] font-bold text-[#F4711E] uppercase tracking-widest block">
+                First-Time Login Security
+              </span>
+              <h2 className="text-lg font-black text-[#0F4475] uppercase tracking-tight mt-0.5">
+                Reset Your Admin Password
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Signed in as <strong>{currentUser.username}</strong>. Please set a new personal password before accessing the Office Scrutiny Portal.
+              </p>
+            </div>
+
+            {adminResetError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{adminResetError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAdminResetPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  New Password *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={adminResetNewPass}
+                  onChange={(e) => setAdminResetNewPass(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full px-3 py-2.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0F4475] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Confirm New Password *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={adminResetConfirmPass}
+                  onChange={(e) => setAdminResetConfirmPass(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="w-full px-3 py-2.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0F4475] outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={adminResetLoading}
+                className="w-full py-3 px-4 bg-[#0F4475] hover:bg-[#0b3358] text-white text-xs font-bold uppercase tracking-wider rounded-lg shadow-sm transition-all flex items-center justify-center space-x-2"
+              >
+                <Lock className="w-4 h-4" />
+                <span>{adminResetLoading ? 'Updating Password...' : 'Save New Password & Continue'}</span>
+              </button>
+            </form>
+          </div>
+        )}
+
         {/* VIEW 3: OFFICE ADMIN PORTAL */}
-        {activeTab === 'portal' && (
+        {activeTab === 'portal' && !currentUser?.mustResetPassword && (
           <OfficePortal
             onSelectPrint={(app) => {
               setPrintData(app);
@@ -697,16 +727,6 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleFillSampleData}
-                    className="px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-xl border border-amber-300 transition-all flex items-center space-x-1 shadow-xs"
-                    title="Populate authentic sample data for rapid evaluation & testing"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Demo Auto-Fill</span>
-                  </button>
-
                   <button
                     type="button"
                     onClick={() => handleSaveDraft(true)}

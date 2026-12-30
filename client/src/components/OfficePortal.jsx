@@ -223,6 +223,20 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
     fetchApplications();
   };
 
+  const handleOpenPrint = async (app) => {
+    try {
+      const res = await fetch(`/api/applications/${app.id}`);
+      const data = await res.json();
+      if (data.success && data.application) {
+        onSelectPrint(data.application);
+        return;
+      }
+    } catch (err) {
+      console.error('Failed to load full application for print:', err);
+    }
+    onSelectPrint(app);
+  };
+
   const handleOpenVerify = async (app) => {
     try {
       const res = await fetch(`/api/applications/${app.id}`);
@@ -995,7 +1009,7 @@ export default function OfficePortal({ onSelectPrint, onSelectEdit }) {
                       </button>
 
                       <button
-                        onClick={() => onSelectPrint(app)}
+                        onClick={() => handleOpenPrint(app)}
                         className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold border border-slate-300 transition-all inline-flex items-center space-x-1"
                         title="Print 14-page document"
                       >

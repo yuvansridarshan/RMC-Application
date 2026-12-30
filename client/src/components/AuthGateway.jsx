@@ -21,12 +21,15 @@ import {
   Check,
   LogIn,
   RefreshCw,
-  XCircle
+  XCircle,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats }) {
   const [cardTab, setCardTab] = useState('register'); // 'register' | 'login'
   const [loginMode, setLoginMode] = useState('password'); // 'password' | 'otp' | 'forgot'
+  const [showLoginSecret, setShowLoginSecret] = useState(false);
   const [showStudentLoginModal, setShowStudentLoginModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
 
@@ -173,8 +176,8 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
 
   // Admin Login State
   const [adminRole, setAdminRole] = useState('Administrative Officer');
-  const [adminUsername, setAdminUsername] = useState('admin@rmchri.edu.in');
-  const [adminPassword, setAdminPassword] = useState('rmc2026');
+  const [adminUsername, setAdminUsername] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
   const [adminError, setAdminError] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
 
@@ -287,7 +290,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
           onAdminLogin(adminData.admin);
           return;
         } else {
-          setStudentError(adminData.error || 'Invalid admin credentials. Staff default demo PIN: rmc2026');
+          setStudentError(adminData.error || 'Invalid admin username or password.');
           setStudentLoading(false);
           return;
         }
@@ -452,7 +455,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
         localStorage.setItem('rmc_auth_token', data.token);
         onAdminLogin(data.admin);
       } else {
-        setAdminError(data.error || 'Invalid credentials. Staff default demo PIN: rmc2026');
+        setAdminError(data.error || 'Invalid admin username or password.');
       }
     } catch {
       setAdminError('Network error authenticating admin.');
@@ -797,15 +800,24 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                     />
                   </div>
 
-                  <div>
+                  <div className="relative">
                     <input
-                      type="text"
+                      type={showLoginSecret ? 'text' : 'password'}
                       required
                       value={loginFatherNumber}
                       onChange={(e) => setLoginFatherNumber(e.target.value)}
                       placeholder="Student Mobile Number / Admin Password *"
-                      className="w-full px-3 py-2.5 text-xs border border-slate-300 rounded-md focus:ring-2 focus:ring-[#0F4475] focus:border-[#0F4475] outline-none"
+                      className="w-full px-3 py-2.5 pr-9 text-xs border border-slate-300 rounded-md focus:ring-2 focus:ring-[#0F4475] focus:border-[#0F4475] outline-none"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginSecret((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#0F4475]"
+                      title={showLoginSecret ? 'Hide' : 'Show'}
+                      aria-label={showLoginSecret ? 'Hide password or number' : 'Show password or number'}
+                    >
+                      {showLoginSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
 
                   <div className="flex justify-end">
@@ -1027,16 +1039,6 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                 </form>
               )}
 
-              <div className="pt-3 mt-4 border-t border-slate-100 flex justify-between items-center text-[11px] text-[#566271]">
-                <span>College Administration / Dean:</span>
-                <button
-                  type="button"
-                  onClick={() => setShowAdminModal(true)}
-                  className="text-[#F4711E] font-bold hover:underline"
-                >
-                  Office Scrutiny Login →
-                </button>
-              </div>
             </div>
           </div>
 
@@ -1245,7 +1247,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                     type="text"
                     value={adminUsername}
                     onChange={(e) => setAdminUsername(e.target.value)}
-                    placeholder="e.g. admin@rmchri.edu.in"
+                    placeholder="e.g. admin1"
                     className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0f294a] outline-none font-medium"
                     required
                   />
@@ -1254,7 +1256,7 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                  Staff Access PIN / Password
+                  Password
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -1262,12 +1264,11 @@ export default function AuthGateway({ onStudentProceedLogin, onAdminLogin, stats
                     type="password"
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
-                    placeholder="Enter security password"
+                    placeholder="Enter password"
                     className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0f294a] outline-none"
                     required
                   />
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">Default staff demo PIN: <code>rmc2026</code></p>
               </div>
 
               <div className="flex justify-end space-x-2 pt-2">

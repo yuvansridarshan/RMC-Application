@@ -72,6 +72,9 @@ function requireAdmin(req, res, next) {
     if (req.user.type !== 'admin') {
       return res.status(403).json({ success: false, error: 'Admin privileges required.' });
     }
+    if (req.user.mustResetPassword && req.path !== '/api/admin/reset-password') {
+      return res.status(403).json({ success: false, mustResetPassword: true, error: 'First-time password reset required.' });
+    }
     next();
   });
 }
@@ -162,32 +165,99 @@ app.get('/uploads/:filename', requireAuth, (req, res) => {
   return res.sendFile(filePath);
 });
 
-// Admin Login Endpoint
+// Admin Login Endpoint (admin1..admin5 with first-time password reset)
 app.post('/api/admin/login', (req, res) => {
-  const { username, password, role } = req.body || {};
-  const cleanUser = String(username || '').trim();
+  const { username, password } = req.body || {};
+  const cleanUser = String(username || '').trim().toLowerCase();
   const cleanPass = String(password || '');
-  const expectedPass = process.env.ADMIN_PASS || 'rmc2026';
 
-  if (
-    !cleanUser ||
-    (!cleanUser.toLowerCase().includes('admin') && !cleanUser.toLowerCase().includes('dean')) ||
-    cleanPass !== expectedPass
-  ) {
-    return res.status(401).json({
+  if (!cleanUser || !cleanPass) {
+    return res.status(400).json({
       success: false,
-      error: 'Invalid admin credentials.'
+      error: 'Admin username and password are required.'
     });
   }
 
-  const resolvedRole = role || (cleanUser.toLowerCase().includes('dean') ? 'Dean' : 'Administrative Officer');
-  const name = resolvedRole === 'Dean' ? 'Dr. K. Vanitha (Dean)' : 'Mr. Rajesh (Administrative Officer)';
-  const token = signAuthToken({ type: 'admin', role: resolvedRole, username: cleanUser, name });
+  const adminRecord = db.prepare('SELECT * FROM admins WHERE LOWER(username) = ?').get(cleanUser);
+  if (!adminRecord || !verifyPassword(cleanPass, adminRecord.password_hash)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid admin username or password.'
+    });
+  }
+
+  const mustResetPassword = Boolean(adminRecord.must_reset_password);
+  const token = signAuthToken({
+    type: 'admin',
+    adminId: adminRecord.id,
+    role: adminRecord.role,
+    username: adminRecord.username,
+    name: adminRecord.display_name,
+    mustResetPassword
+  });
 
   res.json({
     success: true,
     token,
-    admin: { type: 'admin', role: resolvedRole, username: cleanUser, name }
+    mustResetPassword,
+    admin: {
+      type: 'admin',
+      id: adminRecord.id,
+      role: adminRecord.role,
+      username: adminRecord.username,
+      name: adminRecord.display_name,
+      mustResetPassword
+    }
+  });
+});
+
+// Admin First-Time / Self-Service Password Reset
+app.post('/api/admin/reset-password', requireAuth, (req, res) => {
+  if (req.user.type !== 'admin' || !req.user.adminId) {
+    return res.status(403).json({ success: false, error: 'Admin privileges required.' });
+  }
+
+  const { new_password, confirm_password } = req.body || {};
+  const newPass = String(new_password || '');
+  const confirmPass = String(confirm_password || '');
+
+  if (newPass.length < 6) {
+    return res.status(400).json({ success: false, error: 'New password must be at least 6 characters.' });
+  }
+  if (newPass === 'admin@123') {
+    return res.status(400).json({ success: false, error: 'Please choose a new password different from the default password.' });
+  }
+  if (newPass !== confirmPass) {
+    return res.status(400).json({ success: false, error: 'New password and confirm password do not match.' });
+  }
+
+  const now = new Date().toISOString();
+  const nextHash = hashPassword(newPass);
+  db.prepare('UPDATE admins SET password_hash = ?, must_reset_password = 0, updated_at = ? WHERE id = ?')
+    .run(nextHash, now, req.user.adminId);
+
+  const updatedAdmin = db.prepare('SELECT * FROM admins WHERE id = ?').get(req.user.adminId);
+  const token = signAuthToken({
+    type: 'admin',
+    adminId: updatedAdmin.id,
+    role: updatedAdmin.role,
+    username: updatedAdmin.username,
+    name: updatedAdmin.display_name,
+    mustResetPassword: false
+  });
+
+  res.json({
+    success: true,
+    message: 'Password updated successfully.',
+    token,
+    admin: {
+      type: 'admin',
+      id: updatedAdmin.id,
+      role: updatedAdmin.role,
+      username: updatedAdmin.username,
+      name: updatedAdmin.display_name,
+      mustResetPassword: false
+    }
   });
 });
 

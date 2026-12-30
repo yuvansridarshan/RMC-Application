@@ -104,7 +104,7 @@ export default function Header({
               </button>
             )}
 
-            {currentUser?.type === 'admin' && (
+            {currentUser?.type === 'admin' && !currentUser?.mustResetPassword && (
               <button
                 onClick={() => setActiveTab('portal')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${

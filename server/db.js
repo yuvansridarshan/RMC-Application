@@ -1,6 +1,7 @@
 const { DatabaseSync } = require('node:sqlite');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 
 const isVercel = process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME;
 const DB_DIR = isVercel ? '/tmp' : path.join(__dirname, '../data');
@@ -245,6 +246,17 @@ CREATE TABLE IF NOT EXISTS otp_verifications (
   verified INTEGER DEFAULT 0,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS admins (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  display_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'Administrative Officer',
+  password_hash TEXT NOT NULL,
+  must_reset_password INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `);
 
 // Safely migrate existing pre_registrations table if columns were added after initial creation
@@ -297,6 +309,33 @@ if (committeeCount.count === 0) {
 
   for (const member of committeeMembers) {
     insertMember.run(...member);
+  }
+}
+
+// Seed default 5 admin accounts (admin1..admin5) with default password admin@123 and first-time reset flag
+function hashDefaultAdminPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(pw, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+const checkAdminStmt = db.prepare('SELECT id FROM admins WHERE LOWER(username) = ?');
+const insertAdminStmt = db.prepare(`
+  INSERT INTO admins (username, display_name, role, password_hash, must_reset_password, created_at, updated_at)
+  VALUES (?, ?, ?, ?, 1, ?, ?)
+`);
+const nowIso = new Date().toISOString();
+for (let i = 1; i <= 5; i++) {
+  const uname = `admin${i}`;
+  if (!checkAdminStmt.get(uname)) {
+    insertAdminStmt.run(
+      uname,
+      `Admin ${i} (Admission Cell)`,
+      'Administrative Officer',
+      hashDefaultAdminPassword('admin@123'),
+      nowIso,
+      nowIso
+    );
   }
 }
 
